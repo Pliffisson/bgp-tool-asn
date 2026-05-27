@@ -1,0 +1,25 @@
+{
+  "asn": "AS64500",
+  "origin": "AS64500",
+  "ixbr": "sp",
+  "community": "65000",
+  "expected_upstreams": ["AS64510", "AS64511"],
+  "prefixes": [
+    {
+      "name": "Bloco IPv4 principal",
+      "prefix": "203.0.113.0/24"
+    },
+    {
+      "name": "Bloco IPv6 principal",
+      "prefix": "2001:db8::/32"
+    },
+    {
+      "name": "Bloco com origem especifica",
+      "prefix": "198.51.100.0/24",
+      "origin": "AS64501",
+      "ixbr": "rj",
+      "community": "65001",
+      "expected_upstreams": ["AS64512"]
+    }
+  ]
+}

@@ -1,0 +1,180 @@
+# 🛠️ ASN Toolkit
+
+[![Python Version](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![Code Style: Black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
+[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](http://makeapullrequest.com)
+
+**ASN Toolkit** é uma ferramenta de linha de comando (CLI) poderosa e leve, desenvolvida para engenheiros de rede e profissionais de NOC. Ela simplifica a análise de visibilidade BGP, validação de IRR/RPKI e monitoramento de prefixos, utilizando exclusivamente a biblioteca padrão do Python.
+
+---
+
+## 🚀 Por que usar o ASN Toolkit?
+
+Diferente de outras ferramentas, o **ASN Toolkit** foi desenhado com a filosofia "Zero Dependências". Isso significa que você pode copiá-lo para qualquer servidor de gerência ou *jump host* e executá-lo imediatamente, sem precisar de `pip install` ou ambientes virtuais.
+
+### Principais Funcionalidades:
+- 🔍 **Análise de Prefixo:** Verifique origem, caminhos (AS-PATH) e visibilidade global via RIPEstat.
+- ✅ **Auditoria de Blocos:** Validação em lote de prefixos contra o estado desejado (RPKI, IRR, Upstreams).
+- 📊 **Monitoramento:** Exportação de métricas nativa para Prometheus.
+- 🏢 **PeeringDB & RDAP:** Consulta rápida a dados de peering e registros Whois/RDAP.
+- 🇧🇷 **Integração IX.br:** Consulta automática de participantes e comunidades por localidade.
+
+---
+
+## 📋 Sumário
+- [Instalação](#-instalação)
+- [Uso Rápido](#-uso-rápido)
+- [Funcionalidades em Detalhes](#-funcionalidades-em-detalhes)
+  - [Análise de Prefixo](#análise-de-prefixo)
+  - [Consulta de ASN](#consulta-de-asn)
+  - [Auditoria em Lote (Check-Meus-Blocos)](#auditoria-em-lote-check-meus-blocos)
+- [Configuração](#-configuração)
+- [Integração com Monitoramento](#-integração-com-monitoramento)
+- [Diagnóstico e Saúde](#-diagnóstico-e-saúde)
+- [Fontes de Dados](#-fontes-de-dados)
+- [Contribuição](#-contribuição)
+
+---
+
+## 📥 Instalação
+
+### Opção 1: Uso Direto (Recomendado para Jump Hosts)
+Basta baixar o script e executar:
+```bash
+curl -O https://raw.githubusercontent.com/seu-usuario/asn-toolkit/main/src/asn_toolkit/__init__.py
+mv __init__.py asn_toolkit.py
+python3 asn_toolkit.py --help
+```
+
+### Opção 2: Instalação via Pip (Local)
+Para ter o comando `asn-toolkit` disponível globalmente:
+```bash
+pip install .
+```
+
+---
+
+## ⚡ Uso Rápido
+
+**Verificar a origem de um prefixo:**
+```bash
+python3 asn_toolkit.py prefix 203.0.113.0/24 --origin AS64500
+```
+
+**Analisar um ASN no PeeringDB e listar seus prefixos:**
+```bash
+python3 asn_toolkit.py asn AS64500
+```
+
+**Testar conectividade com as APIs (Modo Doctor):**
+```bash
+python3 asn_toolkit.py doctor
+```
+
+---
+
+## 🔍 Funcionalidades em Detalhes
+
+### Análise de Prefixo
+O subcomando `prefix` consulta o Looking Glass do RIPEstat e apresenta um resumo da visibilidade do seu prefixo na internet global.
+```bash
+python3 asn_toolkit.py prefix 2001:db8::/32 --ixbr sp --community 65000
+```
+- Mostra se a origem está correta.
+- Lista os upstreams mais frequentes.
+- Valida se o prefixo está presente no IX.br através da comunidade informada.
+
+### Auditoria em Lote (Check-Meus-Blocos)
+Esta é a ferramenta de "compliance" do toolkit. Ela compara a realidade da internet com o que você configurou no arquivo `meus-blocos.json`.
+```bash
+python3 asn_toolkit.py check-meus-blocos --config meus-blocos.json --report relatorio.md
+```
+**O que é validado:**
+- [x] Origem esperada (RIPEstat).
+- [x] Status RPKI (Válido/Inválido/NotFound).
+- [x] Presença de objetos IRR (route/route6) e origem no RADb/TC.
+- [x] Upstreams vistos vs. Upstreams esperados.
+
+---
+
+## ⚙️ Configuração
+
+O arquivo `meus-blocos.json` é o coração da auditoria. Abaixo um exemplo didático:
+
+```json
+{
+  "asn": "AS64500",
+  "origin": "AS64500",
+  "ixbr": "sp",
+  "community": "65000",
+  "expected_upstreams": ["AS64510", "AS64511"],
+  "prefixes": [
+    {
+      "name": "Bloco IPv4 Principal",
+      "prefix": "203.0.113.0/24"
+    },
+    {
+      "name": "Trânsito via Outro AS",
+      "prefix": "198.51.100.0/24",
+      "origin": "AS64501",
+      "expected_upstreams": ["AS64512"]
+    }
+  ]
+}
+```
+
+---
+
+## 📈 Integração com Monitoramento
+
+O toolkit permite gerar um snapshot do estado atual da sua rede e exportá-lo para o **Prometheus**.
+
+1. Gere o snapshot durante o check:
+   ```bash
+   python3 asn_toolkit.py check-meus-blocos --config meus-blocos.json
+   ```
+2. Exponha as métricas (pode ser via `textfile collector` do Node Exporter):
+   ```bash
+   python3 asn_toolkit.py prometheus --snapshot .asn-toolkit-last.json > /var/lib/node_exporter/asn_toolkit.prom
+   ```
+
+---
+
+## 🩺 Diagnóstico e Saúde
+
+Se você estiver em um ambiente com firewall restritivo, use o comando `doctor` para garantir que o toolkit consegue alcançar as fontes de dados:
+```bash
+python3 asn_toolkit.py doctor
+```
+
+---
+
+## 📡 Fontes de Dados
+
+Agradecimentos às plataformas que fornecem os dados utilizados por esta ferramenta:
+- [RIPEstat Data API](https://stat.ripe.net/docs/data_api)
+- [PeeringDB API](https://www.peeringdb.com/apidocs/)
+- [IX.br (Participantes)](https://ix.br/participantes)
+- [Team Cymru (IP to ASN)](https://team-cymru.com/community-services/ip-to-asn-mapping/)
+- [RADb (IRR)](https://www.radb.net/)
+
+---
+
+## 🤝 Contribuição
+
+Contribuições são muito bem-vindas!
+1. Faça um Fork do projeto.
+2. Crie uma Branch para sua feature (`git checkout -b feature/nova-funcionalidade`).
+3. Commit suas mudanças (`git commit -m 'Adiciona nova funcionalidade'`).
+4. Push para a Branch (`git push origin feature/nova-funcionalidade`).
+5. Abra um Pull Request.
+
+---
+
+## 📄 Licença
+
+Este projeto está sob a licença MIT. Veja o arquivo [LICENSE](LICENSE) para mais detalhes.
+
+---
+*Desenvolvido com ❤️ para a comunidade de engenharia de redes.*
