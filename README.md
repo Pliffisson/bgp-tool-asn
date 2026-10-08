@@ -39,19 +39,22 @@ Diferente de outras ferramentas, o **ASN Toolkit** foi desenhado com a filosofia
 
 ## 📥 Instalação
 
-### Opção 1: Uso Direto (Recomendado para Jump Hosts)
-Basta baixar o script e executar:
+### Opção 1: Executar do repositório (sem instalar dependências Python)
 ```bash
-curl -O https://raw.githubusercontent.com/seu-usuario/asn-toolkit/main/src/asn_toolkit/__init__.py
-mv __init__.py asn_toolkit.py
-python3 asn_toolkit.py --help
+git clone https://github.com/Pliffisson/bgp-tool-asn.git
+cd bgp-tool-asn
+python3 src/asn_toolkit/__init__.py --help
 ```
 
-### Opção 2: Instalação via Pip (Local)
-Para ter o comando `asn-toolkit` disponível globalmente:
+Os exemplos abaixo usam esse caminho e devem ser executados na raiz do repositório. O código da ferramenta usa somente a biblioteca padrão do Python; os comandos com `doctor` e consultas de rede precisam de acesso às APIs externas.
+
+### Opção 2: Instalar o comando localmente
+Na raiz do repositório, com Python 3.10+ e pip disponíveis:
 ```bash
-pip install .
+python3 -m pip install .
+asn-toolkit --help
 ```
+Depois da instalação, você pode trocar `python3 src/asn_toolkit/__init__.py` por `asn-toolkit` nos exemplos.
 
 ---
 
@@ -59,17 +62,17 @@ pip install .
 
 **Verificar a origem de um prefixo:**
 ```bash
-python3 asn_toolkit.py prefix 203.0.113.0/24 --origin AS64500
+python3 src/asn_toolkit/__init__.py prefix 203.0.113.0/24 --origin AS64500
 ```
 
 **Analisar um ASN no PeeringDB e listar seus prefixos:**
 ```bash
-python3 asn_toolkit.py asn AS64500
+python3 src/asn_toolkit/__init__.py asn AS64500
 ```
 
 **Testar conectividade com as APIs (Modo Doctor):**
 ```bash
-python3 asn_toolkit.py doctor
+python3 src/asn_toolkit/__init__.py doctor
 ```
 
 ---
@@ -79,7 +82,7 @@ python3 asn_toolkit.py doctor
 ### Análise de Prefixo
 O subcomando `prefix` consulta o Looking Glass do RIPEstat e apresenta um resumo da visibilidade do seu prefixo na internet global.
 ```bash
-python3 asn_toolkit.py prefix 2001:db8::/32 --ixbr sp --community 65000
+python3 src/asn_toolkit/__init__.py prefix 2001:db8::/32 --ixbr sp --community 65000
 ```
 - Mostra se a origem está correta.
 - Lista os upstreams mais frequentes.
@@ -88,7 +91,7 @@ python3 asn_toolkit.py prefix 2001:db8::/32 --ixbr sp --community 65000
 ### Auditoria em Lote (Check-Meus-Blocos)
 Esta é a ferramenta de "compliance" do toolkit. Ela compara a realidade da internet com o que você configurou no arquivo `meus-blocos.json`.
 ```bash
-python3 asn_toolkit.py check-meus-blocos --config meus-blocos.json --report relatorio.md
+python3 src/asn_toolkit/__init__.py check-meus-blocos --config meus-blocos.json --report relatorio.md
 ```
 **O que é validado:**
 - [x] Origem esperada (RIPEstat).
@@ -132,11 +135,11 @@ O toolkit permite gerar um snapshot do estado atual da sua rede e exportá-lo pa
 
 1. Gere o snapshot durante o check:
    ```bash
-   python3 asn_toolkit.py check-meus-blocos --config meus-blocos.json
+   python3 src/asn_toolkit/__init__.py check-meus-blocos --config meus-blocos.json
    ```
 2. Exponha as métricas (pode ser via `textfile collector` do Node Exporter):
    ```bash
-   python3 asn_toolkit.py prometheus --snapshot .asn-toolkit-last.json > /var/lib/node_exporter/asn_toolkit.prom
+   python3 src/asn_toolkit/__init__.py prometheus --snapshot .asn-toolkit-last.json > /var/lib/node_exporter/asn_toolkit.prom
    ```
 
 ---
@@ -145,7 +148,7 @@ O toolkit permite gerar um snapshot do estado atual da sua rede e exportá-lo pa
 
 Se você estiver em um ambiente com firewall restritivo, use o comando `doctor` para garantir que o toolkit consegue alcançar as fontes de dados:
 ```bash
-python3 asn_toolkit.py doctor
+python3 src/asn_toolkit/__init__.py doctor
 ```
 
 ---
