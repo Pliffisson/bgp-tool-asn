@@ -20,9 +20,9 @@ classifiers = [
 dependencies = []
 
 [project.urls]
-Homepage = "https://github.com/seu-usuario/asn-toolkit"
-Repository = "https://github.com/seu-usuario/asn-toolkit"
-Issues = "https://github.com/seu-usuario/asn-toolkit/issues"
+Homepage = "https://github.com/Pliffisson/bgp-tool-asn"
+Repository = "https://github.com/Pliffisson/bgp-tool-asn"
+Issues = "https://github.com/Pliffisson/bgp-tool-asn/issues"
 
 [project.scripts]
 asn-toolkit = "asn_toolkit:main"
