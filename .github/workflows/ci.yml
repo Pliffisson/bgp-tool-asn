@@ -1,9 +1,12 @@
 name: CI
 
+# Desativado por enquanto: so roda quando disparado manualmente (aba Actions ou
+# `gh workflow run ci.yml`). Para reativar no push/PR, descomente as linhas abaixo.
+# Enquanto isso, a mesma verificacao roda localmente com scripts/ci-local.sh.
 on:
-  push:
-    branches: [main]
-  pull_request:
+  # push:
+  #   branches: [main]
+  # pull_request:
   workflow_dispatch:
 
 permissions:

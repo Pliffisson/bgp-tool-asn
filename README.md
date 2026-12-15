@@ -1,6 +1,5 @@
 # 🛠️ ASN Toolkit
 
-[![CI](https://github.com/Pliffisson/bgp-tool-asn/actions/workflows/ci.yml/badge.svg)](https://github.com/Pliffisson/bgp-tool-asn/actions/workflows/ci.yml)
 [![Python Version](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Code Style: Black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
@@ -179,6 +178,12 @@ Agradecimentos às plataformas que fornecem os dados utilizados por esta ferrame
 Os testes usam apenas `unittest` e fixtures em [tests/fixtures/](tests/fixtures/); nenhuma chamada de rede é feita.
 ```bash
 PYTHONPATH=src python3 -m unittest discover -s tests
+```
+
+Para rodar a verificação completa (Python 3.10 a 3.14 e build do container) via Docker, igual ao CI:
+```bash
+scripts/ci-local.sh            # todas as versões
+scripts/ci-local.sh 3.10 3.14  # só algumas
 ```
 
 ---
