@@ -56,6 +56,15 @@ asn-toolkit --help
 ```
 Depois da instalação, você pode trocar `python3 src/asn_toolkit/__init__.py` por `asn-toolkit` nos exemplos.
 
+### Opção 3: Container (Docker)
+O build roda a suíte de testes; se algum teste falhar, a imagem não é gerada.
+```bash
+docker build -t asn-toolkit .
+docker run --rm asn-toolkit doctor
+docker run --rm -v "$PWD:/data" asn-toolkit check-meus-blocos --config meus-blocos.json --report relatorio.md
+```
+Para testar em outra versão do Python: `docker build --target test --build-arg PYTHON_VERSION=3.10 .`
+
 ---
 
 ## ⚡ Uso Rápido
@@ -161,6 +170,21 @@ Agradecimentos às plataformas que fornecem os dados utilizados por esta ferrame
 - [IX.br (Participantes)](https://ix.br/participantes)
 - [Team Cymru (IP to ASN)](https://team-cymru.com/community-services/ip-to-asn-mapping/)
 - [RADb (IRR)](https://www.radb.net/)
+
+---
+
+## 🧪 Testes
+
+Os testes usam apenas `unittest` e fixtures em [tests/fixtures/](tests/fixtures/); nenhuma chamada de rede é feita.
+```bash
+PYTHONPATH=src python3 -m unittest discover -s tests
+```
+
+Para rodar a verificação completa (Python 3.10 a 3.14 e build do container) via Docker, igual ao CI:
+```bash
+scripts/ci-local.sh            # todas as versões
+scripts/ci-local.sh 3.10 3.14  # só algumas
+```
 
 ---
 

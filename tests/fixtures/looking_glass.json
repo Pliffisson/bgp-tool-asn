@@ -1,0 +1,23 @@
+{
+  "data": {
+    "rrcs": [
+      {
+        "rrc": "RRC00",
+        "location": "Amsterdam, Netherlands",
+        "peers": [
+          {"asn_origin": "64500", "as_path": "3333 64510 64500", "community": "", "prefix": "203.0.113.0/24", "peer": "193.0.0.56"},
+          {"asn_origin": "64500", "as_path": "3333 64510 64500", "community": "", "prefix": "203.0.113.0/24", "peer": "193.0.0.57"},
+          {"asn_origin": "64500", "as_path": "6939 64510 64500", "community": "", "prefix": "203.0.113.0/24", "peer": "193.0.0.58"}
+        ]
+      },
+      {
+        "rrc": "RRC15",
+        "location": "Sao Paulo, Brazil",
+        "peers": [
+          {"asn_origin": "64500", "as_path": "26162 64511 64500", "community": "", "prefix": "203.0.113.0/24", "peer": "187.16.216.1"},
+          {"asn_origin": "64500", "as_path": "3333 64510 64500", "community": "", "prefix": "203.0.113.0/24", "peer": "187.16.216.2"}
+        ]
+      }
+    ]
+  }
+}

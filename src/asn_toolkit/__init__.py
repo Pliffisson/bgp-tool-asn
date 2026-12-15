@@ -60,18 +60,42 @@ class ToolError(Exception):
     """Expected runtime error shown without a traceback."""
 
 
-class SimpleHTMLText(HTMLParser):
+class FirstCellParser(HTMLParser):
+    """Collect the text of the first <td>/<th> of every table row."""
+
     def __init__(self) -> None:
         super().__init__()
-        self.parts: list[str] = []
+        self.first_cells: list[str] = []
+        self._cell_index = -1
+        self._in_first_cell = False
+        self._buffer: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "tr":
+            self._close_first_cell()
+            self._cell_index = -1
+        elif tag in {"td", "th"}:
+            self._close_first_cell()
+            self._cell_index += 1
+            self._in_first_cell = self._cell_index == 0
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in {"td", "th", "tr", "table"}:
+            self._close_first_cell()
 
     def handle_data(self, data: str) -> None:
-        value = data.strip()
-        if value:
-            self.parts.append(value)
+        if self._in_first_cell:
+            self._buffer.append(data)
 
-    def text(self) -> str:
-        return " ".join(self.parts)
+    def close(self) -> None:
+        super().close()
+        self._close_first_cell()
+
+    def _close_first_cell(self) -> None:
+        if self._in_first_cell:
+            self.first_cells.append("".join(self._buffer).strip())
+        self._in_first_cell = False
+        self._buffer = []
 
 
 def color(text: str, code: str, enabled: bool) -> str:
@@ -226,15 +250,35 @@ def get_rpki_validation(prefix: str, origin: str | None, timeout: float) -> dict
     return {"status": str(status).lower(), "raw": data}
 
 
+WHOIS_MAX_BYTES = 4 * 1024 * 1024
+
+
+def whois_query(host: str, query: str, timeout: float, port: int = 43) -> str:
+    """Send a WHOIS query and read the response until the server closes it.
+
+    A single recv() may return only part of the answer, so keep reading until
+    EOF (or a size cap, to avoid unbounded memory use).
+    """
+    chunks: list[bytes] = []
+    total = 0
+    with socket.create_connection((host, port), timeout=timeout) as sock:
+        sock.sendall(query.encode("ascii"))
+        sock.shutdown(socket.SHUT_WR)
+        while total < WHOIS_MAX_BYTES:
+            chunk = sock.recv(65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            total += len(chunk)
+    return b"".join(chunks).decode("utf-8", "replace")
+
+
 def irr_lookup_route(prefix: str, timeout: float) -> dict[str, Any]:
     network = ipaddress.ip_network(prefix, strict=False)
     object_type = "route6" if network.version == 6 else "route"
     query = f"-T {object_type} {prefix}\n"
     try:
-        with socket.create_connection(("whois.radb.net", 43), timeout=timeout) as sock:
-            sock.sendall(query.encode("ascii"))
-            sock.shutdown(socket.SHUT_WR)
-            raw = sock.recv(131072).decode("utf-8", "replace")
+        raw = whois_query("whois.radb.net", query, timeout)
     except OSError as exc:
         return {"status": "unknown", "reason": str(exc), "objects": []}
 
@@ -265,10 +309,7 @@ def cymru_lookup_prefix(prefix: str, timeout: float) -> list[dict[str, str]]:
     ip = str(network.network_address)
     query = f"begin\nverbose\n{ip}\nend\n"
     try:
-        with socket.create_connection(("whois.cymru.com", 43), timeout=timeout) as sock:
-            sock.sendall(query.encode("ascii"))
-            sock.shutdown(socket.SHUT_WR)
-            raw = sock.recv(65535).decode("utf-8", "replace")
+        raw = whois_query("whois.cymru.com", query, timeout)
     except OSError as exc:
         raise ToolError(f"Falha ao consultar Team Cymru WHOIS: {exc}") from exc
 
@@ -290,8 +331,9 @@ def cymru_lookup_prefix(prefix: str, timeout: float) -> list[dict[str, str]]:
 
 
 def rdap_lookup(resource: str, timeout: float) -> dict[str, Any]:
-    endpoint = "autnum" if re.fullmatch(r"AS?\d+", resource.upper()) else "ip"
-    clean = resource.upper().removeprefix("AS") if endpoint == "autnum" else resource
+    value = resource.strip()
+    endpoint = "autnum" if re.fullmatch(r"(?:AS)?\d+", value.upper()) else "ip"
+    clean = value.upper().removeprefix("AS") if endpoint == "autnum" else value
     url = f"https://rdap.org/{endpoint}/{urllib.parse.quote(clean)}"
     return fetch_json(url, timeout).data
 
@@ -310,13 +352,22 @@ def peeringdb_ix_lans(net_id: int, timeout: float) -> list[dict[str, Any]]:
 
 def ix_br_participants(ix_code: str, timeout: float) -> list[str]:
     url = f"https://ix.br/particip/{urllib.parse.quote(ix_code)}"
-    html = fetch_text(url, timeout)
-    parser = SimpleHTMLText()
-    parser.feed(html)
-    return sorted({normalize_asn(match) for match in re.findall(r"\bAS\d+\b", parser.text(), re.I)})
+    page = fetch_text(url, timeout)
+    # The participants page lists the ASN as a bare number in the first column
+    # of each row (e.g. <td>714</td>); header rows ("ASN", "V4"...) are skipped.
+    parser = FirstCellParser()
+    parser.feed(page)
+    parser.close()
+    asns = {normalize_asn(cell) for cell in parser.first_cells if re.fullmatch(r"(?:AS)?\d+", cell, re.I)}
+    return sorted(asns, key=lambda asn: int(asn[2:]))
 
 
 def extract_lg_paths(data: dict[str, Any]) -> list[list[str]]:
+    """Return every AS-PATH seen in the looking-glass data, one per observation.
+
+    Duplicates are kept on purpose: each repetition is another collector peer
+    seeing the same path, which is what summarize_paths counts as visibility.
+    """
     paths: list[list[str]] = []
 
     def walk(value: Any) -> None:
@@ -336,14 +387,7 @@ def extract_lg_paths(data: dict[str, Any]) -> list[list[str]]:
                 walk(child)
 
     walk(data)
-    unique: list[list[str]] = []
-    seen: set[tuple[str, ...]] = set()
-    for path in paths:
-        key = tuple(path)
-        if key not in seen:
-            unique.append(path)
-            seen.add(key)
-    return unique
+    return paths
 
 
 def summarize_paths(paths: Iterable[list[str]], expected_origin: str | None) -> list[PathCheck]:
@@ -650,7 +694,8 @@ def cmd_check_meus_blocos(args: argparse.Namespace) -> int:
 
     serialized = [serialize_batch_result(item) for item in results]
     snapshot = build_snapshot(args.config, serialized)
-    diff = diff_snapshot(load_snapshot(args.snapshot), snapshot) if args.diff_last else []
+    wants_diff = args.diff_last or args.only_changes
+    diff = diff_snapshot(load_snapshot(args.snapshot), snapshot) if wants_diff else []
     if args.only_changes:
         print_only_changes(diff, args.color)
         if not args.no_save_snapshot:
@@ -1056,6 +1101,12 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         try:
             result = fn()
             elapsed = time.monotonic() - started
+            # Some sources report failures as data instead of raising
+            # (IRR/RPKI return status "unknown" with a reason).
+            if isinstance(result, dict) and result.get("status") == "unknown" and result.get("reason"):
+                raise ToolError(str(result["reason"]))
+            if isinstance(result, list) and not result:
+                raise ToolError("nenhum item retornado; o formato da fonte pode ter mudado")
             status = "OK"
             detail = "-"
             if isinstance(result, list):
@@ -1113,19 +1164,35 @@ def escape_prom_label(value: str) -> str:
     return value.replace("\\", "\\\\").replace("\n", "\\n").replace('"', '\\"')
 
 
-def build_parser() -> argparse.ArgumentParser:
+def build_common_options(suppress_defaults: bool) -> argparse.ArgumentParser:
+    """Options accepted both before and after the subcommand.
+
+    The top-level parser holds the real defaults. Subparsers use SUPPRESS so
+    that, when an option is not repeated after the subcommand, the value given
+    before it (or the top-level default) is kept instead of being overwritten.
+    """
+
+    def default(value: Any) -> Any:
+        return argparse.SUPPRESS if suppress_defaults else value
+
     common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("--timeout", type=float, default=12.0, help="timeout das consultas em segundos")
-    common.add_argument("--json", action="store_true", help="imprime saida JSON")
-    common.add_argument("--no-color", dest="color", action="store_false", help="desativa cores ANSI")
-    common.add_argument("--cache-ttl", type=int, default=0, help="tempo de cache HTTP em segundos")
-    common.add_argument("--cache-dir", default=".asn-toolkit-cache", help="diretorio do cache HTTP")
-    common.set_defaults(color=sys.stdout.isatty())
+    common.add_argument("--timeout", type=float, default=default(12.0), help="timeout das consultas em segundos")
+    common.add_argument("--json", action="store_true", default=default(False), help="imprime saida JSON")
+    common.add_argument(
+        "--no-color", dest="color", action="store_false", default=default(sys.stdout.isatty()), help="desativa cores ANSI"
+    )
+    common.add_argument("--cache-ttl", type=int, default=default(0), help="tempo de cache HTTP em segundos")
+    common.add_argument("--cache-dir", default=default(".asn-toolkit-cache"), help="diretorio do cache HTTP")
+    return common
+
+
+def build_parser() -> argparse.ArgumentParser:
+    common = build_common_options(suppress_defaults=True)
 
     parser = argparse.ArgumentParser(
-        prog="asn_toolkit.py",
+        prog="asn-toolkit",
         description="Analisa prefixos, ASN, AS-PATH, upstreams, IX e dados IRR/RDAP.",
-        parents=[common],
+        parents=[build_common_options(suppress_defaults=False)],
     )
 
     sub = parser.add_subparsers(dest="command", required=True)
