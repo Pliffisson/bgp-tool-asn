@@ -1,0 +1,12 @@
+.git
+.vscode
+.idea
+**/__pycache__
+*.egg-info
+build
+dist
+.asn-toolkit-cache
+.asn-toolkit-last.json
+meus-blocos.json
+relatorio.*
+*.prom

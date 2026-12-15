@@ -1,0 +1,13 @@
+% This is the RADb whois server.
+
+route:      203.0.113.0/24
+descr:      Example network
+origin:     AS64500
+mnt-by:     MAINT-EXAMPLE
+source:     RADB
+
+route:      203.0.113.0/24
+descr:      Stale object
+origin:     AS64999
+mnt-by:     MAINT-OLD
+source:     RADB
