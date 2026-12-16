@@ -121,6 +121,8 @@ def fake_irr(query, timeout):
         return {"v4": [{"prefixes": ["203.0.113.0/24", "192.0.2.0/24"]}], "v6": []}
     if "asnPrefixes" in query:
         return {"v4": [{"prefixes": ["203.0.113.0/24"]}], "v6": [{"prefixes": ["2001:db8::/32"]}]}
+    if 'sources: ["RPKI"]' in query:  # ROAs para validar origem (p0 = 198.51.100.0/24, p1 = 203.0.113.0/24)
+        return {"p0": [], "p1": [{"asn": 64500, "rpkiMaxLength": 24, "prefixLength": 24}]}
     if "RPSLRoute" in query:  # route objects com fonte e RPKI
         return {"rpslObjects": [
             {"source": "TC", "prefix": "203.0.113.0/24", "rpkiStatus": "valid"},
@@ -139,6 +141,14 @@ def fake_irr(query, timeout):
 class AsnInfoTest(unittest.TestCase):
     def setUp(self):
         self.sources = patch_sources(self, FakeSources(json_routes={
+            "/api/netfac": {"data": [{"name": "Data center Exemplo", "city": "Manaus", "country": "BR"}]},
+            "/asn-neighbours/": {"data": {"neighbours": [
+                {"asn": 64510, "type": "left", "power": 10, "v4_peers": 300, "v6_peers": 0},
+                {"asn": 64501, "type": "right", "power": 5, "v4_peers": 100, "v6_peers": 90},
+                {"asn": 64511, "type": "uncertain", "power": 1, "v4_peers": 0, "v6_peers": 20}]}},
+            "/routing-status/": {"data": {"first_seen": {"time": "2012-09-22T00:00:00"},
+                                          "visibility": {"v4": {"ris_peers_seeing": 300, "total_ris_peers": 320}},
+                                          "announced_space": {"v4": {"ips": 512}, "v6": {"48s": 0}}}},
             "/api/netixlan": {"data": [{"name": "IX.br (PTT.br) São Paulo", "ipaddr4": "192.0.2.10",
                                         "ipaddr6": "2001:db8::10", "speed": 10000, "is_rs_peer": True}]},
             "/api/net": {"data": [{"id": 7, "name": "Exemplo Telecom", "irr_as_set": "RADB::AS-EXEMPLO",
@@ -281,6 +291,51 @@ class IrrSourcesTest(unittest.TestCase):
             data = toolkit.collect_session_data("AS64500", 5)
         self.assertEqual(data["prefixes_v4"], ["192.0.2.0/24", "203.0.113.0/24"])
         self.assertTrue(any("Fontes dos route objects indisponiveis" in w for w in data["warnings"]))
+
+
+class AsPageTest(unittest.TestCase):
+    """Pagina do AS: vizinhos, RPKI por prefixo, facilidades e a segunda etapa (visibilidade e nomes)."""
+
+    def setUp(self):
+        AsnInfoTest.setUp(self)
+
+    def test_page_data(self):
+        data = toolkit.api_asn_info({"asn": "AS64500"}, 5, 500)
+        self.assertEqual([(n["asn"], n["type"]) for n in data["neighbours"]],
+                         [("AS64510", "provider"), ("AS64501", "customer"), ("AS64511", "uncertain")])
+        rows = {r["prefix"]: r for r in data["prefix_rows"]}
+        self.assertEqual(rows["203.0.113.0/24"]["rpki"], "valid")
+        self.assertEqual(rows["198.51.100.0/24"]["rpki"], "unknown")
+        self.assertTrue(rows["203.0.113.0/24"]["bogon"])  # documentacao: bogon de verdade
+        self.assertTrue(rows["203.0.113.0/24"]["route_object"])
+        self.assertEqual(data["facilities"], [{"name": "Data center Exemplo", "city": "Manaus", "country": "BR"}])
+        self.assertEqual(data["routing"]["first_seen"], "2012-09-22")
+        self.assertEqual(data["routing"]["visibility_v4"], 93.8)
+        self.assertEqual(data["routing"]["ips_v4"], 512)
+
+    def test_detail(self):
+        self.sources.json_routes["/visibility/"] = {"data": {"visibilities": [
+            {"ipv4_full_table_peer_count": 10, "ipv4_full_table_peers_not_seeing": ["a"]},
+            {"ipv4_full_table_peer_count": 10, "ipv4_full_table_peers_not_seeing": []}]}}
+        self.sources.json_routes["/as-overview/"] = {"data": {"holder": "AS64510 - EXEMPLO"}}
+        data = toolkit.api_asn_detail({"asn": "AS64500", "prefixes": ["203.0.113.0/24", "nao-e-prefixo"],
+                                       "asns": ["AS64510", "x"]}, 5)
+        self.assertEqual(data["visibility"], {"203.0.113.0/24": 95.0})
+        self.assertEqual(data["names"], {"AS64510": "AS64510 - EXEMPLO"})
+        self.assertEqual(data["failed"], {"visibility": 0})
+
+    def test_detail_failure_is_counted(self):
+        data = toolkit.api_asn_detail({"asn": "AS64500", "prefixes": ["203.0.113.0/24"], "asns": []}, 5)
+        self.assertEqual(data["visibility"], {"203.0.113.0/24": None})
+        self.assertEqual(data["failed"], {"visibility": 1})
+
+    def test_rpki_validation_rules(self):
+        roas = {"p0": [{"asn": 64500, "rpkiMaxLength": 22, "prefixLength": 22}],   # /24 alem do maxLength
+                "p1": [{"asn": 64999, "rpkiMaxLength": 24, "prefixLength": 24}],   # outro ASN
+                "p2": [{"asn": 64500, "rpkiMaxLength": 24, "prefixLength": 22}]}   # coberto e autorizado
+        with mock.patch.object(toolkit, "irr_graphql", lambda q, t: roas):
+            result = toolkit.rpki_validate_many(["192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24"], 64500, 5)
+        self.assertEqual(result, {"192.0.2.0/24": "invalid", "198.51.100.0/24": "invalid", "203.0.113.0/24": "valid"})
 
 
 if __name__ == "__main__":

@@ -14,14 +14,14 @@ PAGE = r"""<!DOCTYPE html>
 <style>
   :root {
     --bg: #f6f7f9; --panel: #ffffff; --ink: #1b1f24; --muted: #5b6573; --line: #dde1e6;
-    --accent: #1f5fbf; --accent-ink: #ffffff; --accent-soft: #e8effa; --line-strong: #c3cad3; --warn-bg: #fff6e0; --warn-ink: #7a5300;
+    --accent: #1f5fbf; --accent-ink: #ffffff; --accent-soft: #e8effa; --line-strong: #c3cad3; --warn-bg: #fff6e0; --warn-ink: #7a5300; --warn-fill: #d99a00;
     --err-bg: #fdecec; --err-ink: #9b1c1c; --ok: #1d7a46; --ok-bg: #e6f4ec; --code-bg: #0f1720; --code-ink: #e3e9f0;
     --radius: 12px; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #11151a; --panel: #181d23; --ink: #e6e9ed; --muted: #9aa4b1; --line: #2a313a;
-      --accent: #5b9bff; --accent-ink: #0b0f14; --accent-soft: #1a2a44; --line-strong: #3b4552; --warn-bg: #3a2e12; --warn-ink: #f3d28b;
+      --accent: #5b9bff; --accent-ink: #0b0f14; --accent-soft: #1a2a44; --line-strong: #3b4552; --warn-bg: #3a2e12; --warn-ink: #f3d28b; --warn-fill: #e0b040;
       --err-bg: #3d1717; --err-ink: #ffb4b4; --ok: #5fd08f; --ok-bg: #133222; --code-bg: #0b0f14; --code-ink: #dbe3ec;
     }
   }
@@ -244,6 +244,65 @@ PAGE = r"""<!DOCTYPE html>
   button.link:hover { text-decoration: underline; filter: none; }
   .table-foot { margin: 0; padding: 10px 20px 14px; color: var(--muted); font-size: 12px; }
   .stats .stat.warn b { color: var(--warn-ink); }
+  .as-layout { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 22px; margin-top: 18px; }
+  .as-nav ul { list-style: none; margin: 0; padding: 0; position: sticky; top: 16px; }
+  .as-nav li.group { margin: 12px 0 4px; padding: 0 10px; color: var(--muted); font-size: 11px; font-weight: 650;
+                     letter-spacing: .05em; text-transform: uppercase; }
+  .as-nav button { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%;
+                   margin: 0; padding: 7px 10px; border-radius: 7px; background: transparent; color: var(--ink);
+                   font-size: 13px; font-weight: 500; text-align: left; }
+  .as-nav button.sub { padding-left: 24px; color: var(--muted); font-size: 12.5px; }
+  .as-nav button:hover:not(:disabled) { background: var(--bg); filter: none; }
+  .as-nav button[aria-current="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .as-nav .count { font-variant-numeric: tabular-nums; color: var(--muted); font-weight: 500; }
+  .as-nav .count.warn { color: var(--warn-ink); font-weight: 650; }
+  .as-nav .count.crit { color: var(--err-ink); font-weight: 650; }
+  @media (max-width: 900px) {
+    .as-layout { grid-template-columns: 1fr; }
+    .as-nav ul { position: static; display: flex; gap: 4px; overflow-x: auto; padding-bottom: 4px; }
+    .as-nav li.group { display: none; }
+    .as-nav button, .as-nav button.sub { white-space: nowrap; padding-left: 10px; }
+  }
+  .as-main { min-width: 0; }
+  .as-main .table-wrap { margin: 0; border: 1px solid var(--line); border-radius: 10px; }
+  .as-main .tabs-head { margin: 0 0 12px; align-items: flex-end; }
+  .as-h { margin: 0; font-size: 15px; font-weight: 650; }
+  .as-main .tabs-head p { margin: 2px 0 0; }
+  .conn-title { margin: 0 0 10px; font-size: 15px; font-weight: 650; }
+  .conn-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 12px; margin-bottom: 24px; }
+  @media (max-width: 1100px) { .conn-grid { grid-template-columns: 1fr; } }
+  .conn-col { display: grid; gap: 10px; align-content: start; }
+  .conn-item { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; margin: 0;
+               padding: 14px 16px; border: 1px solid var(--line); border-left: 3px solid var(--edge, var(--line-strong));
+               border-radius: 10px; background: var(--panel); color: var(--ink); font-size: 14px; font-weight: 600;
+               text-align: left; }
+  .conn-item:hover:not(:disabled) { background: var(--bg); filter: none; }
+  .conn-item small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; font-weight: 400; }
+  .conn-item b, .conn-card .head b { font-size: 22px; font-variant-numeric: tabular-nums; }
+  .conn-card { border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  .conn-card .head { display: flex; justify-content: space-between; align-items: baseline; font-weight: 600; }
+  .meter { margin-top: 14px; }
+  .meter-label { display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; }
+  .meter-label span { color: var(--muted); font-weight: 500; font-size: 12px; }
+  .seg { display: flex; height: 8px; margin: 6px 0; border-radius: 999px; overflow: hidden; background: var(--bg);
+         box-shadow: inset 0 0 0 1px var(--line); }
+  .seg span { min-width: 0; }
+  .f-ok { background: var(--ok); } .f-warn { background: var(--warn-fill); } .f-crit { background: var(--err-ink); }
+  .f-neutral { background: var(--line-strong); } .f-accent { background: var(--accent); }
+  .legend { display: flex; flex-wrap: wrap; gap: 2px 14px; color: var(--muted); font-size: 12px; }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .legend i { width: 7px; height: 7px; border-radius: 50%; }
+  .kv { display: flex; justify-content: space-between; align-items: baseline; margin-top: 14px; font-size: 13px;
+        font-weight: 600; }
+  .kv b { font-size: 18px; font-variant-numeric: tabular-nums; }
+  .vis { display: inline-flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
+  .vis-bar { width: 64px; height: 6px; border-radius: 999px; overflow: hidden; background: var(--bg);
+             box-shadow: inset 0 0 0 1px var(--line); }
+  .vis-bar i { display: block; height: 100%; }
+  .pending { color: var(--muted); font-size: 12px; }
+  .note { margin: 0 0 18px; padding: 10px 12px; border-radius: 8px; background: var(--bg); color: var(--muted);
+          font-size: 12.5px; }
+  .b-accent { background: var(--accent-soft); color: var(--accent); }
 </style>
 </head>
 <body>
@@ -299,14 +358,21 @@ PAGE = r"""<!DOCTYPE html>
       <button type="button" class="secondary" id="ai-close">Fechar</button>
     </div>
     <div id="ai-warn" class="msg warn hidden"><ul class="warnings"></ul></div>
-    <div class="stats" id="ai-stats" style="margin-top:16px"></div>
-    <div class="tabs-head">
-      <div class="segmented" role="group" aria-label="Lista exibida" id="ai-tabs"></div>
-      <input id="ai-filter" type="search" placeholder="Filtrar" aria-label="Filtrar a lista">
-    </div>
-    <div class="table-wrap">
-      <table><thead><tr id="ai-thead"></tr></thead><tbody id="ai-rows"></tbody></table>
-      <p class="table-foot" id="ai-foot"></p>
+    <div class="as-layout">
+      <nav class="as-nav" aria-label="Seções da consulta"><ul id="as-nav"></ul></nav>
+      <div class="as-main">
+        <div id="as-overview"></div>
+        <div id="as-table" class="hidden">
+          <div class="tabs-head">
+            <div><h3 class="as-h" id="ai-panel-title"></h3><p class="muted" id="ai-panel-desc"></p></div>
+            <input id="ai-filter" type="search" placeholder="Filtrar" aria-label="Filtrar a lista">
+          </div>
+          <div class="table-wrap">
+            <table><thead><tr id="ai-thead"></tr></thead><tbody id="ai-rows"></tbody></table>
+            <p class="table-foot" id="ai-foot"></p>
+          </div>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -1016,55 +1082,316 @@ PAGE = r"""<!DOCTYPE html>
     }
   });
 
-  // ---- Consulta de ASN: IRR, RIPEstat, PeeringDB e RDAP ----
+  // ---- Consulta de ASN: página do AS (IRR, RIPEstat, PeeringDB, RDAP) ----
   const ROW_LIMIT = 500;
-  let asnInfo = null, asnTab = "announced";
+  let asnInfo = null, asnPanel = "overview", detailToken = 0;
   const speed = (m) => m >= 1000 ? (m / 1000).toLocaleString("pt-BR") + "G" : m + "M";
-  const TABS = {
-    announced: { label: "Anunciados", head: ["Prefixo", "IRR"], rows: (d) => d.announced,
-      key: (r) => r.prefix, cells: (r) => [el("span", "mono", r.prefix),
-        badge(r.in_irr ? ["com objeto", "ok"] : ["sem objeto", "warn"])],
-      count: (d) => d.announced_v4 + d.announced_v6, empty: "Nenhum prefixo anunciado nas últimas 2 semanas (RIPEstat)." },
-    routes: { label: "Route objects", head: ["Prefixo", "Fontes", "RPKI", "Anúncio"], rows: (d) => d.route_objects,
+  const pct = (v) => v.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "%";
+  const fam = (p, v) => p.includes(":") === (v === 6);
+  const REL = { provider: ["operadora", "accent"], customer: ["cliente", "ok"], uncertain: ["indefinido", "neutral"] };
+
+  function visBucket(v) {
+    if (v === undefined) return "pending";
+    if (v === null) return "";
+    const t = asnInfo.thresholds;
+    return v >= t.global ? "global" : v >= t.low ? "partial" : "low";
+  }
+  function detailPending() { return asnInfo && asnInfo.detail_state === "loading"; }
+  function asnLink(asn) {
+    const b = el("button", "link", asn); b.type = "button"; b.title = "Consultar " + asn;
+    b.addEventListener("click", () => consultAsn(asn));
+    return b;
+  }
+  function visCell(r) {
+    if (r.visibility === undefined) return el("span", "pending", detailPending() ? "carregando…" : "–");
+    if (r.visibility === null) return el("span", "pending", "sem dado");
+    const box = el("span", "vis"), bar = el("span", "vis-bar"), fill = el("i");
+    const b = visBucket(r.visibility);
+    fill.className = b === "global" ? "f-ok" : b === "partial" ? "f-warn" : "f-crit";
+    fill.style.width = Math.max(2, r.visibility) + "%";
+    bar.append(fill);
+    box.append(bar, pct(r.visibility));
+    return box;
+  }
+  const RPKI_BADGE = { valid: ["válido", "ok"], invalid: ["inválido", "crit"], unknown: ["sem ROA", "neutral"], "": ["–", "neutral"] };
+  const prefixList = (list) => list.map((p) => ({ prefix: p }));
+  const prefixCells = (r) => [el("span", "mono", r.prefix)];
+
+  const PANELS = {
+    neighbours: { title: "Vizinhos BGP", desc: "Vistos nos coletores do RIS (RIPEstat). Operadora fica entre o AS e o coletor; cliente fica atrás dele.",
+      head: ["ASN", "Nome", "Relação", "IPv4", "IPv6"], rows: (d) => d.neighbours, filter: null },
+    provider: { title: "Operadoras (upstreams)", desc: "Vizinhos vistos acima deste AS no caminho.",
+      head: ["ASN", "Nome", "Relação", "IPv4", "IPv6"], rows: (d) => d.neighbours, filter: "provider" },
+    customer: { title: "Clientes (downstreams)", desc: "Vizinhos vistos abaixo deste AS no caminho.",
+      head: ["ASN", "Nome", "Relação", "IPv4", "IPv6"], rows: (d) => d.neighbours, filter: "customer" },
+    uncertain: { title: "Relação indefinida", desc: "Vistos dos dois lados: peering ou relação que o RIS não consegue separar.",
+      head: ["ASN", "Nome", "Relação", "IPv4", "IPv6"], rows: (d) => d.neighbours, filter: "uncertain" },
+    prefixes: { title: "Prefixos anunciados", desc: "Anunciados nas últimas 2 semanas (RIPEstat). Visibilidade = pares full table do RIS que veem o prefixo.",
+      head: ["Prefixo", "Visibilidade", "RPKI", "Route object", "No IRR"], rows: (d) => d.prefix_rows,
+      key: (r) => r.prefix, cells: (r) => [el("span", "mono", r.prefix), visCell(r), badge(RPKI_BADGE[r.rpki] || RPKI_BADGE[""]),
+        badge(r.route_object ? ["com objeto", "ok"] : ["sem objeto", "warn"]),
+        badge(r.in_irr ? ["sim", "ok"] : ["não", "warn"])],
+      empty: "Nenhum prefixo anunciado nas últimas 2 semanas (RIPEstat)." },
+    routes: { title: "Route objects", desc: "route/route6 no IRR com este ASN como origem.",
+      head: ["Prefixo", "Fontes", "RPKI", "Anúncio"], rows: (d) => d.route_objects,
       key: (r) => r.prefix + " " + (r.sources || []).join(" "), cells: (r) => [el("span", "mono", r.prefix),
         el("span", "mono", (r.sources || []).join(" ") || "–"),
         badge(r.rpki === "valid" ? ["com ROA", "ok"] : r.weak ? ["sem ROA", "warn"] : [r.rpki ? "sem ROA" : "–", "neutral"]),
         badge(r.announced ? ["anunciado", "ok"] : ["não anunciado", "neutral"])],
-      count: (d) => d.own_v4 + d.own_v6, empty: "Nenhum route/route6 com este ASN como origem no IRR." },
-    cone: { label: "Cone do AS-SET", head: ["Prefixo"], rows: (d) => d.cone.map((p) => ({ prefix: p })),
-      key: (r) => r.prefix, cells: (r) => [el("span", "mono", r.prefix)],
-      count: (d) => d.cone_v4 + d.cone_v6,
+      empty: "Nenhum route/route6 com este ASN como origem no IRR." },
+    assets: { title: "AS-SETs", desc: "AS-SETs do ASN no IRR e o declarado no PeeringDB.",
+      head: ["AS-SET", "Fonte", "ASNs", "PeeringDB"], rows: (d) => d.as_set_rows || d.as_sets.map((name) => ({ name })),
+      key: (r) => r.name, cells: (r) => [el("span", "mono", r.name), el("span", "mono", (r.sources || []).join(" ") || "–"),
+        el("span", null, r.members_total != null ? nf(r.members_total) : "–"),
+        badge(r.peeringdb ? ["declarado", "ok"] : ["não", "neutral"])],
+      empty: "Nenhum AS-SET no IRR nem no PeeringDB." },
+    cone: { title: "Cone dos AS-SETs", desc: "Prefixos registrados no IRR para todos os ASNs dos AS-SETs.",
+      head: ["Prefixo"], rows: (d) => prefixList(d.cone), key: (r) => r.prefix, cells: prefixCells,
       empty: (d) => d.too_large ? "AS-SET de operadora (" + nf(d.members_total) + " ASNs): o cone não é expandido."
-                                : d.as_sets.length ? "O AS-SET não tem prefixos no IRR." : "Sem AS-SET no PeeringDB." },
-    members: { label: "ASNs do AS-SET", head: ["ASN", "AS-SETs"],
-      rows: (d) => d.member_rows || d.members.map((a) => ({ asn: a, sets: [] })),
-      key: (r) => r.asn + " " + (r.sets || []).join(" "), cells: (r) => { const b = el("button", "link", r.asn); b.type = "button";
-        b.title = "Consultar " + r.asn; b.addEventListener("click", () => consultAsn(r.asn));
-        return [b, el("span", "mono", (r.sets || []).join(" ") || "–")]; },
-      count: (d) => d.members_total, empty: "Sem AS-SET no PeeringDB." },
-    ixs: { label: "IXs", head: ["IX", "IPv4", "IPv6", "Porta", "Route server"], rows: (d) => d.ixs,
+                                : d.as_sets.length ? "Os AS-SETs não têm prefixos no IRR." : "Sem AS-SET." },
+    members: { title: "ASNs dos AS-SETs", desc: "Clique no ASN para consultá-lo.",
+      head: ["ASN", "AS-SETs"], rows: (d) => d.member_rows || d.members.map((a) => ({ asn: a, sets: [] })),
+      key: (r) => r.asn + " " + (r.sets || []).join(" "),
+      cells: (r) => [asnLink(r.asn), el("span", "mono", (r.sets || []).join(" ") || "–")], empty: "Sem AS-SET." },
+    ixs: { title: "IXs", desc: "Pontos de troca de tráfego cadastrados no PeeringDB.",
+      head: ["IX", "IPv4", "IPv6", "Porta", "Route server"], rows: (d) => d.ixs,
       key: (r) => r.name + " " + r.ipv4 + " " + r.ipv6,
       cells: (r) => [el("span", null, r.name), el("span", "mono", r.ipv4 || "–"), el("span", "mono", r.ipv6 || "–"),
         el("span", "mono", r.speed ? speed(r.speed) : "–"), badge(r.rs_peer ? ["sim", "ok"] : ["não", "neutral"])],
-      count: (d) => d.ixs.length, empty: "Sem IXs no PeeringDB." },
+      empty: "Sem IXs no PeeringDB." },
+    facilities: { title: "Facilidades", desc: "Data centers cadastrados no PeeringDB.",
+      head: ["Facilidade", "Cidade", "País"], rows: (d) => d.facilities || [],
+      key: (r) => r.name + " " + r.city, cells: (r) => [el("span", null, r.name), el("span", null, r.city || "–"),
+        el("span", null, r.country || "–")], empty: "Sem facilidades no PeeringDB." },
+    security: { title: "Segurança", desc: "O que dá para ver com dados públicos. Sequestro e vazamento de rota exigem coletores próprios e não aparecem aqui.",
+      head: ["Verificação", "Prefixos", "Situação"], rows: (d) => SECURITY.map((s) => ({ ...s, list: s.list(d) })),
+      key: (r) => r.label, cells: (r) => {
+        const b = el("button", "link", r.label); b.type = "button"; b.style.fontFamily = "inherit";
+        b.addEventListener("click", () => selectPanel(r.key));
+        const pending = r.key === "low_vis" && detailPending();
+        return [b, el("span", null, pending ? "…" : nf(r.list.length)),
+          badge(pending ? ["carregando", "neutral"] : r.list.length ? [r.bad, r.level] : ["ok", "ok"])];
+      } },
+    registry: { title: "Registro", desc: "RDAP (registro do ASN) e PeeringDB.", head: ["Campo", "Valor"],
+      rows: (d) => registryRows(d), key: (r) => r[0] + " " + r[1],
+      cells: (r) => [el("span", "muted", r[0]), el("span", r[2] ? "mono" : null, r[1])], empty: "Sem dados de registro." },
   };
+  const SECURITY = [
+    { key: "bogons", nav: "Bogons", label: "Prefixos bogon anunciados", bad: "anunciando bogon", level: "crit",
+      desc: "Faixas reservadas que nunca deveriam estar na Internet.", list: (d) => d.prefix_rows.filter((r) => r.bogon).map((r) => r.prefix) },
+    { key: "rpki_invalid", nav: "RPKI inválido", label: "RPKI inválido", bad: "inválido", level: "crit",
+      desc: "A ROA não autoriza este ASN ou o tamanho do prefixo: quem filtra RPKI descarta.",
+      list: (d) => d.prefix_rows.filter((r) => r.rpki === "invalid").map((r) => r.prefix) },
+    { key: "no_irr", nav: "Sem objeto no IRR", label: "Anunciados sem objeto no IRR", bad: "sem objeto", level: "warn",
+      desc: "Operadora que filtra pelo IRR descarta.", list: (d) => d.prefix_rows.filter((r) => !r.in_irr).map((r) => r.prefix) },
+    { key: "low_vis", nav: "Baixa visibilidade", label: "Baixa visibilidade", bad: "pouco visto", level: "warn",
+      desc: "Vistos por menos de 10% dos pares full table do RIS.",
+      list: (d) => d.prefix_rows.filter((r) => visBucket(r.visibility) === "low").map((r) => r.prefix) },
+    { key: "weak_irr", nav: "IRR sem ROA", label: "IRR sem ROA (RADB/TC)", bad: "fonte fraca", level: "warn",
+      desc: "Prefixos do cone só em bancos que não conferem o dono e sem ROA.", list: (d) => d.weak_irr || [] },
+  ];
+  for (const s of SECURITY) {
+    PANELS[s.key] = { title: s.label, desc: s.desc, head: ["Prefixo"], rows: (d) => prefixList(s.list(d)),
+                      key: (r) => r.prefix, cells: prefixCells, empty: "Nenhum prefixo." };
+  }
+  for (const k of ["neighbours", "provider", "customer", "uncertain"]) {
+    Object.assign(PANELS[k], {
+      key: (r) => r.asn + " " + (r.name || ""),
+      cells: (r) => [asnLink(r.asn), el("span", null, r.name || (detailPending() ? "carregando…" : "–")),
+        badge(REL[r.type] || REL.uncertain),
+        el("span", "mono", r.v4 ? nf(r.v4) + " pares" : "–"), el("span", "mono", r.v6 ? nf(r.v6) + " pares" : "–")],
+      empty: "Nenhum vizinho visto no RIS.",
+    });
+    const base = PANELS[k].rows, filter = PANELS[k].filter;
+    PANELS[k].rows = (d) => filter ? base(d).filter((n) => n.type === filter) : base(d);
+  }
 
-  function stat(value, label, cls) {
-    const d = el("div", "stat" + (cls ? " " + cls : ""));
-    d.append(el("b", null, value), el("span", null, label));
-    return d;
+  function registryRows(d) {
+    const r = d.rdap || {}, p = d.peeringdb || {}, rs = d.routing || {};
+    return [
+      ["Titular", r.owner || "", false], ["Nome (RDAP)", r.name || "", false], ["Handle", r.handle || "", true],
+      ["País", r.country || "", false], ["Registrado em", r.registered || "", false], ["Alterado em", r.changed || "", false],
+      ["Visto no BGP desde", rs.first_seen || "", false],
+      ["Tipo (PeeringDB)", p.info_type || "", false], ["Política de peering", p.policy_general || "", false],
+      ["Prefixos declarados v4 / v6", p.info_prefixes4 != null ? (p.info_prefixes4 ?? "–") + " / " + (p.info_prefixes6 ?? "–") : "", false],
+      ["Site", p.website || "", false],
+    ].filter((x) => x[1] !== "");
+  }
+
+  function summary(d, v) {
+    const rows = d.prefix_rows.filter((r) => fam(r.prefix, v));
+    const seen = d.neighbours.filter((n) => n["v" + v] > 0);
+    const n = (f) => rows.filter(f).length;
+    return {
+      providers: seen.filter((x) => x.type === "provider").length,
+      customers: seen.filter((x) => x.type === "customer").length,
+      uncertain: seen.filter((x) => x.type === "uncertain").length,
+      prefixes: rows.length,
+      vis: { global: n((r) => visBucket(r.visibility) === "global"), partial: n((r) => visBucket(r.visibility) === "partial"),
+             low: n((r) => visBucket(r.visibility) === "low"),
+             none: n((r) => ["pending", ""].includes(visBucket(r.visibility))) },
+      rpki: { valid: n((r) => r.rpki === "valid"), invalid: n((r) => r.rpki === "invalid"),
+              unknown: n((r) => r.rpki === "unknown"), none: n((r) => !r.rpki) },
+      ro: { with: n((r) => r.route_object), without: n((r) => !r.route_object) },
+    };
+  }
+
+  function meter(label, side, parts) {
+    const box = el("div", "meter"), head = el("div", "meter-label", label);
+    if (side) head.append(el("span", null, side));
+    const bar = el("div", "seg"), legend = el("div", "legend");
+    for (const [count, cls, text] of parts) {
+      if (count > 0) { const s = el("span", cls); s.style.flexGrow = String(count); bar.append(s); }
+      if (count > 0 || cls !== "f-neutral") {
+        const item = el("span"), dot = el("i", cls);
+        item.append(dot, nf(count) + " " + text);
+        legend.append(item);
+      }
+    }
+    box.append(head, bar, legend);
+    return box;
+  }
+
+  function connItem(label, sub, value, edge, panel) {
+    const b = el("button", "conn-item"); b.type = "button";
+    b.style.setProperty("--edge", edge);
+    const text = el("span", null, label); text.append(el("small", null, sub));
+    b.append(text, el("b", null, nf(value)));
+    b.addEventListener("click", () => selectPanel(panel));
+    return b;
+  }
+
+  function renderOverview() {
+    const d = asnInfo, rs = d.routing || {}, out = [];
+    const t = d.thresholds;
+    for (const v of [4, 6]) {
+      const s = summary(d, v);
+      out.push(el("h3", "conn-title", "Conectividade IPv" + v));
+      const grid = el("div", "conn-grid"), col = el("div", "conn-col"), card = el("div", "conn-card");
+      col.append(connItem("Operadoras", "upstreams vistos no RIS", s.providers, "var(--accent)", "provider"),
+                 connItem("Clientes", "downstreams vistos no RIS", s.customers, "var(--ok)", "customer"),
+                 connItem("Indefinidos", "peering ou relação incerta", s.uncertain, "var(--line-strong)", "uncertain"));
+      const head = el("div", "head", "Prefixos"); head.append(el("b", null, nf(s.prefixes)));
+      card.append(head);
+      card.append(meter("Visibilidade", rs["visibility_v" + v] != null ? "AS visto por " + pct(rs["visibility_v" + v]) + " do RIS" : "", [
+        [s.vis.global, "f-ok", "global (≥" + t.global + "%)"], [s.vis.partial, "f-warn", "parcial"],
+        [s.vis.low, "f-crit", "baixa (<" + t.low + "%)"], [s.vis.none, "f-neutral", detailPending() ? "carregando" : "sem dado"]]));
+      card.append(meter("RPKI ROA", "", [[s.rpki.valid, "f-ok", "válido"], [s.rpki.invalid, "f-crit", "inválido"],
+        [s.rpki.unknown, "f-neutral", "sem ROA"], [s.rpki.none, "f-neutral", "sem dado"]]));
+      card.append(meter("Route object", "", [[s.ro.with, "f-ok", "com objeto"], [s.ro.without, "f-warn", "sem objeto"]]));
+      const space = v === 4 ? rs.ips_v4 : rs.s48_v6;
+      if (space != null) {
+        const kv = el("div", "kv", v === 4 ? "Endereços IPv4" : "Blocos /48");
+        kv.append(el("b", null, space >= 10000 ? (space / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " mil" : nf(space)));
+        card.append(kv);
+      }
+      grid.append(col, card);
+      out.push(grid);
+    }
+    out.push(el("p", "note", "Fontes: RIPEstat (anúncios, vizinhos e visibilidade nos coletores RIS), IRR da NTT (route objects, AS-SETs e ROAs), "
+      + "PeeringDB e RDAP. A relação operadora/cliente é a que o RIS infere pelos caminhos."));
+    $("as-overview").replaceChildren(...out);
+  }
+
+  function navItems(d) {
+    const s4 = summary(d, 4), s6 = summary(d, 6);
+    const kind = (t) => d.neighbours.filter((n) => n.type === t).length;
+    const issues = (k) => SECURITY.find((s) => s.key === k);
+    const secCount = (k) => issues(k).list(d).length;
+    const level = (k) => secCount(k) ? issues(k).level : "";
+    const totalIssues = SECURITY.reduce((a, s) => a + s.list(d).length, 0);
+    return [
+      ["overview", "Visão geral"],
+      ["group", "Conectividade"],
+      ["neighbours", "Vizinhos BGP", d.neighbours.length],
+      ["provider", "Operadoras", kind("provider"), "sub"],
+      ["customer", "Clientes", kind("customer"), "sub"],
+      ["uncertain", "Indefinidos", kind("uncertain"), "sub"],
+      ["prefixes", "Prefixos", s4.prefixes + s6.prefixes],
+      ["group", "IRR"],
+      ["routes", "Route objects", d.own_v4 + d.own_v6],
+      ["assets", "AS-SETs", (d.as_set_rows || d.as_sets).length],
+      ["cone", "Cone", d.too_large ? "—" : d.cone_v4 + d.cone_v6, "sub"],
+      ["members", "ASNs", d.members_total, "sub"],
+      ["group", "Presença"],
+      ["ixs", "IXs", d.ixs.length],
+      ["facilities", "Facilidades", (d.facilities || []).length],
+      ["group", "Segurança"],
+      ["security", "Verificações", totalIssues, "", totalIssues ? "warn" : ""],
+      ...SECURITY.map((s) => [s.key, s.nav,
+                              s.key === "low_vis" && detailPending() ? "…" : secCount(s.key), "sub", level(s.key)]),
+      ["group", "Registro"],
+      ["registry", "RDAP e PeeringDB"],
+    ];
+  }
+
+  function renderNav() {
+    $("as-nav").replaceChildren(...navItems(asnInfo).map(([key, label, count, sub, lvl]) => {
+      const li = el("li");
+      if (key === "group") { li.className = "group"; li.textContent = label; return li; }
+      const b = el("button", sub || null); b.type = "button";
+      b.append(el("span", null, label));
+      if (count !== undefined) b.append(el("span", "count" + (lvl ? " " + lvl : ""), typeof count === "number" ? nf(count) : count));
+      if (key === asnPanel) b.setAttribute("aria-current", "true");
+      b.addEventListener("click", () => selectPanel(key));
+      li.append(b);
+      return li;
+    }));
+  }
+
+  function selectPanel(key) {
+    if (asnPanel !== key) $("ai-filter").value = "";
+    asnPanel = key;
+    renderPanel();
+  }
+
+  function renderPanel() {
+    renderNav();
+    const overview = asnPanel === "overview";
+    show($("as-overview"), overview);
+    show($("as-table"), !overview);
+    if (overview) { renderOverview(); return; }
+    const t = PANELS[asnPanel];
+    $("ai-panel-title").textContent = t.title;
+    $("ai-panel-desc").textContent = t.desc || "";
+    const all = t.rows(asnInfo);
+    const q = $("ai-filter").value.trim().toLowerCase();
+    const rows = q ? all.filter((r) => t.key(r).toLowerCase().includes(q)) : all;
+    $("ai-thead").replaceChildren(...t.head.map((h) => { const th = el("th", null, h); th.scope = "col"; return th; }));
+    if (!rows.length) {
+      const msg = q ? "Nada encontrado para o filtro." : (typeof t.empty === "function" ? t.empty(asnInfo) : t.empty);
+      const td = el("td", "no-rows", msg); td.colSpan = t.head.length;
+      const tr = el("tr"); tr.append(td);
+      $("ai-rows").replaceChildren(tr);
+    } else {
+      $("ai-rows").replaceChildren(...rows.slice(0, ROW_LIMIT).map((r) => {
+        const tr = el("tr");
+        for (const c of t.cells(r)) { const td = el("td"); td.append(c); tr.append(td); }
+        return tr;
+      }));
+    }
+    const notes = [];
+    if (rows.length > ROW_LIMIT) notes.push("Mostrando " + nf(ROW_LIMIT) + " de " + nf(rows.length) + ". Use o filtro.");
+    if (asnPanel === "cone" && asnInfo.cone_v4 + asnInfo.cone_v6 > all.length)
+      notes.push("Lista limitada a " + nf(asnInfo.max_list) + " itens de " + nf(asnInfo.cone_v4 + asnInfo.cone_v6) + ".");
+    if (asnPanel === "prefixes" && all.length > asnInfo.detail_limit)
+      notes.push("RPKI e visibilidade só dos primeiros " + nf(asnInfo.detail_limit) + " prefixos.");
+    $("ai-foot").textContent = notes.join(" ");
+    show($("ai-foot"), notes.length > 0);
   }
 
   async function consultAsn(value) {
     $("asn-q").value = value;
     const btn = $("asn-btn");
-    btn.disabled = true; btn.textContent = "Consultando… (IRR pode levar até 1 min)";
+    btn.disabled = true; btn.textContent = "Consultando…";
     error($("asn-error"), "");
     try {
       asnInfo = await api("/api/asn", { asn: value });
-      asnTab = "announced"; $("ai-filter").value = "";
+      asnInfo.detail_state = "loading";
+      asnPanel = "overview"; $("ai-filter").value = "";
       renderAsn();
       $("asn-result").scrollIntoView({ behavior: "smooth", block: "start" });
+      loadDetail(asnInfo);
     } catch (e) {
       error($("asn-error"), e.message);
     } finally {
@@ -1072,12 +1399,34 @@ PAGE = r"""<!DOCTYPE html>
     }
   }
 
+  // Segunda etapa: visibilidade por prefixo e nomes dos vizinhos (muitas consultas ao RIPEstat).
+  async function loadDetail(d) {
+    const token = ++detailToken;
+    try {
+      const x = await api("/api/asn/detail", { asn: d.asn,
+        prefixes: d.prefix_rows.slice(0, d.detail_limit).map((r) => r.prefix),
+        asns: d.neighbours.slice(0, 60).map((n) => n.asn) });
+      if (token !== detailToken || asnInfo !== d) return;  // outra consulta começou
+      for (const r of d.prefix_rows) if (r.prefix in x.visibility) r.visibility = x.visibility[r.prefix];
+      for (const n of d.neighbours) n.name = x.names[n.asn] || "";
+      d.detail_state = "done";
+      if (x.failed.visibility) d.warnings.push("RIPEstat: sem visibilidade para " + x.failed.visibility + " prefixo(s)");
+    } catch (e) {
+      if (token !== detailToken || asnInfo !== d) return;
+      d.detail_state = "error";
+      d.warnings.push("Visibilidade e nomes indisponíveis: " + e.message);
+    }
+    setList($("ai-warn"), d.warnings || []);
+    renderPanel();
+  }
+
   function renderAsn() {
     const d = asnInfo, r = d.rdap || {}, p = d.peeringdb || {};
     show($("asn-result"), true);
     $("ai-title").textContent = d.asn + (d.name ? " · " + d.name : "");
     $("ai-sub").textContent = [r.owner, r.country, r.registered && "registrado em " + r.registered,
-                               r.handle].filter(Boolean).join(" · ") || "Sem dados de registro (RDAP)";
+                               d.routing && d.routing.first_seen && "no BGP desde " + d.routing.first_seen]
+                              .filter(Boolean).join(" · ") || "Sem dados de registro (RDAP)";
     const tags = [];
     for (const s of d.as_set_rows || d.as_sets.map((name) => ({ name }))) {
       const extra = [s.sources && s.sources.length ? s.sources.join("/") : "",
@@ -1095,59 +1444,12 @@ PAGE = r"""<!DOCTYPE html>
     }
     $("ai-tags").replaceChildren(...tags);
     setList($("ai-warn"), d.warnings || []);
-    const pdbDecl = (p.info_prefixes4 ?? "–") + " / " + (p.info_prefixes6 ?? "–");
-    $("ai-stats").replaceChildren(
-      stat(nf(d.announced_v4) + " / " + nf(d.announced_v6), "anunciados v4 / v6"),
-      stat(nf(d.announced_without_irr), "anunciados sem objeto no IRR", d.announced_without_irr ? "warn" : ""),
-      stat(nf(d.own_v4) + " / " + nf(d.own_v6), "route objects v4 / v6"),
-      stat(d.too_large ? "operadora" : nf(d.cone_v4) + " / " + nf(d.cone_v6),
-           d.as_sets.length > 1 ? "cone dos AS-SETs v4 / v6" : "cone do AS-SET v4 / v6"),
-      stat(nf(d.members_total), d.as_sets.length > 1 ? "ASNs nos AS-SETs" : "ASNs no AS-SET"),
-      stat(nf(d.ixs.length), "IXs (PeeringDB)"),
-      stat(pdbDecl, "declarado no PeeringDB v4 / v6"),
-    );
-    renderAsnTabs();
-    renderAsnRows();
-  }
-
-  function renderAsnTabs() {
-    $("ai-tabs").replaceChildren(...Object.entries(TABS).map(([key, t]) => {
-      const b = el("button", null, t.label);
-      b.type = "button";
-      b.setAttribute("aria-pressed", String(asnTab === key));
-      b.append(el("span", null, nf(t.count(asnInfo))));
-      b.addEventListener("click", () => { asnTab = key; renderAsnTabs(); renderAsnRows(); });
-      return b;
-    }));
-  }
-
-  function renderAsnRows() {
-    const t = TABS[asnTab], all = t.rows(asnInfo);
-    const q = $("ai-filter").value.trim().toLowerCase();
-    const rows = q ? all.filter((r) => t.key(r).toLowerCase().includes(q)) : all;
-    $("ai-thead").replaceChildren(...t.head.map((h) => { const th = el("th", null, h); th.scope = "col"; return th; }));
-    if (!rows.length) {
-      const msg = q ? "Nada encontrado para o filtro." : (typeof t.empty === "function" ? t.empty(asnInfo) : t.empty);
-      const td = el("td", "no-rows", msg); td.colSpan = t.head.length;
-      const tr = el("tr"); tr.append(td);
-      $("ai-rows").replaceChildren(tr);
-    } else {
-      $("ai-rows").replaceChildren(...rows.slice(0, ROW_LIMIT).map((r) => {
-        const tr = el("tr");
-        for (const c of t.cells(r)) { const td = el("td"); td.append(c); tr.append(td); }
-        return tr;
-      }));
-    }
-    const total = t.count(asnInfo), notes = [];
-    if (rows.length > ROW_LIMIT) notes.push("Mostrando " + nf(ROW_LIMIT) + " de " + nf(rows.length) + ". Use o filtro para achar um prefixo.");
-    if (total > all.length && asnTab !== "ixs") notes.push("Lista limitada a " + nf(asnInfo.max_list) + " itens de " + nf(total) + ".");
-    $("ai-foot").textContent = notes.join(" ");
-    show($("ai-foot"), notes.length > 0);
+    renderPanel();
   }
 
   $("asn-form").addEventListener("submit", (ev) => { ev.preventDefault(); consultAsn($("asn-q").value.trim()); });
-  $("ai-filter").addEventListener("input", renderAsnRows);
-  $("ai-close").addEventListener("click", () => { show($("asn-result"), false); asnInfo = null; });
+  $("ai-filter").addEventListener("input", renderPanel);
+  $("ai-close").addEventListener("click", () => { show($("asn-result"), false); asnInfo = null; detailToken++; });
 
   // ---- Navegação por hash: #/ (visão geral) e #/gerador ----
   const VIEWS = { "": ["overview", "Visão geral"], "gerador": ["generator", "Gerador BGP"] };

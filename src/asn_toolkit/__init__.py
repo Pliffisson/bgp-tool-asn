@@ -1702,6 +1702,8 @@ class WebHandler(BaseHTTPRequestHandler):
                 self.send_json(200, api_lookup(payload, self.timeout_seconds, self.max_members))
             elif path == "/api/asn":
                 self.send_json(200, api_asn_info(payload, self.timeout_seconds, self.max_members))
+            elif path == "/api/asn/detail":
+                self.send_json(200, api_asn_detail(payload, self.timeout_seconds))
             elif path == "/api/generate":
                 self.send_json(200, api_generate(payload, self.profile if payload.get("use_profile") else None))
             else:
@@ -1797,6 +1799,108 @@ def rdap_summary(data: dict[str, Any]) -> dict[str, Any]:
 
 
 ASN_INFO_MAX_LIST = 5000  # itens por lista enviados ao navegador
+# Consultas por prefixo (RPKI e visibilidade no RIPEstat) e nomes de vizinhos:
+# acima disso a pagina so mostra a lista, sem o detalhe (ASN de operadora).
+ASN_INFO_MAX_DETAIL = 120
+ASN_INFO_MAX_NAMES = 60
+# Visibilidade de um prefixo = fracao dos pares full table do RIS que o veem.
+VISIBILITY_GLOBAL = 90.0
+VISIBILITY_LOW = 10.0
+
+
+def get_asn_neighbours(asn: str, timeout: float) -> list[dict[str, Any]]:
+    """Vizinhos vistos no RIS: left = operadora (mais perto do coletor), right = cliente."""
+    data = fetch_json(ripe_url("asn-neighbours", asn), timeout).data.get("data", {})
+    kinds = {"left": "provider", "right": "customer"}
+    out = []
+    for item in data.get("neighbours") or []:
+        try:
+            number = int(item.get("asn"))
+        except (TypeError, ValueError):
+            continue
+        out.append({"asn": f"AS{number}", "type": kinds.get(str(item.get("type")), "uncertain"),
+                    "v4": int(item.get("v4_peers") or 0), "v6": int(item.get("v6_peers") or 0),
+                    "power": int(item.get("power") or 0)})
+    return sorted(out, key=lambda x: (-x["power"], int(x["asn"][2:])))
+
+
+def get_routing_status(asn: str, timeout: float) -> dict[str, Any]:
+    data = fetch_json(ripe_url("routing-status", asn), timeout).data.get("data", {})
+    space = data.get("announced_space") or {}
+    vis = data.get("visibility") or {}
+
+    def ratio(family: str) -> float | None:
+        item = vis.get(family) or {}
+        total = item.get("total_ris_peers") or 0
+        return round(100.0 * (item.get("ris_peers_seeing") or 0) / total, 1) if total else None
+
+    return {
+        "first_seen": ((data.get("first_seen") or {}).get("time") or "")[:10],
+        "ips_v4": int((space.get("v4") or {}).get("ips") or 0),
+        "s48_v6": int((space.get("v6") or {}).get("48s") or 0),
+        "visibility_v4": ratio("v4"),
+        "visibility_v6": ratio("v6"),
+    }
+
+
+def get_as_holder(asn: str, timeout: float) -> str:
+    return str(fetch_json(ripe_url("as-overview", asn), timeout).data.get("data", {}).get("holder") or "")
+
+
+def get_prefix_visibility(prefix: str, timeout: float) -> float | None:
+    """% dos pares full table do RIS que veem o prefixo."""
+    data = fetch_json(ripe_url("visibility", prefix), timeout).data.get("data", {})
+    family = "ipv6" if ":" in prefix else "ipv4"
+    total = missing = 0
+    for item in data.get("visibilities") or []:
+        total += int(item.get(f"{family}_full_table_peer_count") or 0)
+        missing += len(item.get(f"{family}_full_table_peers_not_seeing") or [])
+    return round(100.0 * (total - missing) / total, 1) if total else None
+
+
+def peeringdb_facilities(net_id: int, timeout: float) -> list[dict[str, Any]]:
+    url = "https://www.peeringdb.com/api/netfac?" + urllib.parse.urlencode({"net_id": net_id})
+    rows = fetch_json(url, timeout).data.get("data", [])
+    return sorted(({"name": str(x.get("name") or ""), "city": str(x.get("city") or ""),
+                    "country": str(x.get("country") or "")} for x in rows if isinstance(x, dict)),
+                  key=lambda x: (x["country"], x["city"], x["name"].lower()))
+
+
+def rpki_validate_many(prefixes: list[str], origin: int, timeout: float) -> dict[str, str]:
+    """Validacao de origem (RFC 6811) com as ROAs que o IRRd da NTT publica como fonte RPKI.
+
+    Uma consulta GraphQL para varios prefixos (aliases), em vez de uma por prefixo no RIPEstat.
+    """
+    out: dict[str, str] = {}
+    for start in range(0, len(prefixes), 50):
+        chunk = prefixes[start:start + 50]
+        query = "{ " + " ".join(
+            'p%d: rpslObjects(ipLessSpecific: %s, sources: ["RPKI"]) '
+            "{ ... on RPSLRoute { asn rpkiMaxLength prefixLength } "
+            "... on RPSLRoute6 { asn rpkiMaxLength prefixLength } }" % (i, json.dumps(p))
+            for i, p in enumerate(chunk)) + " }"
+        data = irr_graphql(query, timeout)
+        for i, prefix in enumerate(chunk):
+            length = ipaddress.ip_network(prefix, strict=False).prefixlen
+            roas = [r for r in data.get(f"p{i}") or [] if r.get("asn") is not None]
+            if not roas:
+                out[prefix] = "unknown"
+            elif any(int(r["asn"]) == origin and origin != 0
+                     and length <= int(r.get("rpkiMaxLength") or r.get("prefixLength") or 0) for r in roas):
+                out[prefix] = "valid"
+            else:
+                out[prefix] = "invalid"
+    return out
+
+
+def is_bogon_prefix(prefix: str) -> bool:
+    try:
+        network = ipaddress.ip_network(prefix, strict=False)
+    except ValueError:
+        return False
+    source = bgpgen.BOGONS_V4 if network.version == 4 else bgpgen.BOGONS_V6
+    return any(network.overlaps(ipaddress.ip_network(b)) for b in source)
+
 
 
 def api_asn_info(payload: dict[str, Any], timeout: float, max_members: int) -> dict[str, Any]:
@@ -1820,7 +1924,9 @@ def api_asn_info(payload: dict[str, Any], timeout: float, max_members: int) -> d
 
     # AS-SETs do ASN no IRR (nem sempre o do PeeringDB e o unico ou o mais completo).
     irr_sets = guarded("IRR (AS-SETs)", lambda: irr_as_set_details(asn, timeout), [])
-    with ThreadPoolExecutor(max_workers=5) as pool:
+    with ThreadPoolExecutor(max_workers=7) as pool:
+        f_nb = pool.submit(guarded, "RIPEstat (vizinhos)", lambda: get_asn_neighbours(asn, timeout), [])
+        f_rs = pool.submit(guarded, "RIPEstat (visibilidade)", lambda: get_routing_status(asn, timeout), {})
         f_irr = pool.submit(guarded, "IRR", lambda: collect_session_data(
             asn, timeout, max_members=max_members, extra_sets=[x["name"] for x in irr_sets]), None)
         f_own = pool.submit(guarded, "IRR (route objects)",
@@ -1831,6 +1937,7 @@ def api_asn_info(payload: dict[str, Any], timeout: float, max_members: int) -> d
         f_src = pool.submit(guarded, "IRR (fontes)", lambda: irr_route_sources([asn], timeout), {})
         irr, (own_v4, own_v6), announced, rdap = f_irr.result(), f_own.result(), f_ann.result(), f_rdap.result()
         route_sources = f_src.result()
+        neighbours, routing = f_nb.result(), f_rs.result()
 
     irr = irr or {"name": "", "as_sets": [], "members": [], "prefixes_v4": [], "prefixes_v6": [],
                   "too_large": False, "source": "", "peeringdb": {}, "warnings": []}
@@ -1842,6 +1949,13 @@ def api_asn_info(payload: dict[str, Any], timeout: float, max_members: int) -> d
         ixs = sorted(({"name": str(x.get("name") or ""), "ipv4": x.get("ipaddr4") or "", "ipv6": x.get("ipaddr6") or "",
                        "speed": int(x.get("speed") or 0), "rs_peer": bool(x.get("is_rs_peer"))}
                       for x in lans if isinstance(x, dict)), key=lambda x: x["name"].lower())
+
+    if pdb.get("id"):
+        facilities = guarded("PeeringDB (facilidades)", lambda: peeringdb_facilities(int(pdb["id"]), timeout), [])
+    else:
+        facilities = []
+    detail = announced[:ASN_INFO_MAX_DETAIL]
+    rpki = guarded("RPKI (ROAs)", lambda: rpki_validate_many(detail, number, timeout), {}) if detail else {}
 
     own = set(own_v4) | set(own_v6)
     cone_set = set(irr.get("prefixes_v4") or []) | set(irr.get("prefixes_v6") or [])
@@ -1884,6 +1998,14 @@ def api_asn_info(payload: dict[str, Any], timeout: float, max_members: int) -> d
     member_rows = [{"asn": m, "sets": in_sets.get(m) or []} for m in irr.get("members") or []]
 
     family = lambda items, v: sum(1 for p in items if (":" in p) == (v == 6))  # noqa: E731
+    weak = set(irr.get("weak_prefixes") or [])
+    prefix_rows = []
+    for p in announced:
+        # A visibilidade chega depois, por /api/asn/detail.
+        prefix_rows.append({"prefix": p, "rpki": rpki.get(p, ""), "route_object": p in own,
+                            "in_irr": p in registered, "bogon": is_bogon_prefix(p)})
+    for n in neighbours:
+        n["name"] = ""
     return {
         "asn": asn,
         "name": irr.get("name") or rdap.get("name") or "",
@@ -1907,8 +2029,55 @@ def api_asn_info(payload: dict[str, Any], timeout: float, max_members: int) -> d
         "announced": capped(announced_rows),
         "announced_without_irr": sum(1 for row in announced_rows if not row["in_irr"]),
         "ixs": ixs,
+        "facilities": facilities,
+        "neighbours": capped(neighbours),
+        "prefix_rows": capped(prefix_rows),
+        "weak_irr": sorted(weak),
+        "routing": routing,
+        "detail_limit": ASN_INFO_MAX_DETAIL,
+        "thresholds": {"global": VISIBILITY_GLOBAL, "low": VISIBILITY_LOW},
         "max_list": ASN_INFO_MAX_LIST,
         "warnings": warnings,
+    }
+
+
+def api_asn_detail(payload: dict[str, Any], timeout: float) -> dict[str, Any]:
+    """Segunda etapa da consulta de ASN: visibilidade por prefixo e nomes dos vizinhos.
+
+    Muitas consultas pequenas ao RIPEstat; poucas em paralelo, porque ele segura
+    quem manda rajada.
+    """
+    raw = str(payload.get("asn") or "").strip()
+    if not re.fullmatch(r"(?:AS)?\d{1,10}", raw, re.I):
+        raise ToolError("Informe um ASN, ex: AS64500")
+    asn = normalize_asn(raw)
+    prefixes: list[str] = []
+    for item in (payload.get("prefixes") or [])[:ASN_INFO_MAX_DETAIL]:
+        try:
+            prefixes.append(str(ipaddress.ip_network(str(item), strict=False)))
+        except ValueError:
+            continue
+    asns = [normalize_asn(a) for a in (payload.get("asns") or [])[:ASN_INFO_MAX_NAMES]
+            if re.fullmatch(r"(?:AS)?\d{1,10}", str(a), re.I)]
+    per_call = max(timeout, 20.0)
+
+    def quiet(fn: Any) -> Any:
+        try:
+            return fn()
+        except (ToolError, OSError, ValueError):
+            return None
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        # Nomes primeiro: sao poucos e aparecem logo na tela de vizinhos.
+        f_names = {a: pool.submit(quiet, lambda a=a: get_as_holder(a, per_call)) for a in asns}
+        f_vis = {p: pool.submit(quiet, lambda p=p: get_prefix_visibility(p, per_call)) for p in prefixes}
+        names = {a: f.result() or "" for a, f in f_names.items()}
+        visibility = {p: f.result() for p, f in f_vis.items()}
+    return {
+        "asn": asn,
+        "visibility": visibility,
+        "names": names,
+        "failed": {"visibility": sum(1 for v in visibility.values() if v is None)},
     }
 
 
