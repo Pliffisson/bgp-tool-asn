@@ -14,14 +14,14 @@ PAGE = r"""<!DOCTYPE html>
 <style>
   :root {
     --bg: #f6f7f9; --panel: #ffffff; --ink: #1b1f24; --muted: #5b6573; --line: #dde1e6;
-    --accent: #1f5fbf; --accent-ink: #ffffff; --warn-bg: #fff6e0; --warn-ink: #7a5300;
+    --accent: #1f5fbf; --accent-ink: #ffffff; --accent-soft: #e8effa; --line-strong: #c3cad3; --warn-bg: #fff6e0; --warn-ink: #7a5300;
     --err-bg: #fdecec; --err-ink: #9b1c1c; --ok: #1d7a46; --ok-bg: #e6f4ec; --code-bg: #0f1720; --code-ink: #e3e9f0;
-    --radius: 8px; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --radius: 12px; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #11151a; --panel: #181d23; --ink: #e6e9ed; --muted: #9aa4b1; --line: #2a313a;
-      --accent: #5b9bff; --accent-ink: #0b0f14; --warn-bg: #3a2e12; --warn-ink: #f3d28b;
+      --accent: #5b9bff; --accent-ink: #0b0f14; --accent-soft: #1a2a44; --line-strong: #3b4552; --warn-bg: #3a2e12; --warn-ink: #f3d28b;
       --err-bg: #3d1717; --err-ink: #ffb4b4; --ok: #5fd08f; --ok-bg: #133222; --code-bg: #0b0f14; --code-ink: #dbe3ec;
     }
   }
@@ -32,10 +32,11 @@ PAGE = r"""<!DOCTYPE html>
   .sidebar { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 18px;
              padding: 16px 12px; background: var(--panel); border-right: 1px solid var(--line); }
   .brand { display: flex; align-items: center; gap: 10px; padding: 2px 6px; }
-  .brand-mark { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 7px;
-                background: var(--accent); color: var(--accent-ink); font: 700 12px/1 var(--mono); }
-  .brand b { display: block; font-size: 15px; }
-  .brand span { display: block; color: var(--muted); font-size: 12px; line-height: 1.3; }
+  .brand-mark { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px;
+                background: var(--accent); color: var(--accent-ink); }
+  .brand-mark svg { width: 18px; height: 18px; }
+  .brand-text b { display: block; font-size: 15px; line-height: 1.3; }
+  .brand-text span { display: block; color: var(--muted); font-size: 12px; line-height: 1.3; }
   .nav-group { display: flex; flex-direction: column; gap: 2px; }
   .nav-label { margin: 0 0 4px; padding: 0 10px; font-size: 11px; font-weight: 650; letter-spacing: .06em;
                text-transform: uppercase; color: var(--muted); }
@@ -46,39 +47,47 @@ PAGE = r"""<!DOCTYPE html>
   .nav-link[aria-current="page"] { background: var(--bg); color: var(--ink); font-weight: 600; }
   .nav-link:focus-visible, a.btn:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   .side-foot { margin-top: auto; padding: 0 10px; color: var(--muted); font-size: 12px; }
-  .page { padding: 24px; max-width: 1500px; width: 100%; margin: 0 auto; }
+  .page { padding: 28px 32px; max-width: 1440px; width: 100%; }
   .page-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap;
                margin-bottom: 20px; }
-  .page-head h1 { margin: 0; font-size: 20px; font-weight: 650; }
+  .page-head h1 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.01em; }
   .page-head p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
   .actions { display: flex; gap: 8px; flex-wrap: wrap; }
-  .gen-grid { display: grid; grid-template-columns: minmax(320px, 420px) minmax(0, 1fr); gap: 20px; }
+  .gen-grid { display: grid; grid-template-columns: minmax(340px, 440px) minmax(0, 1fr); gap: 20px; align-items: start; }
+  .stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
   @media (max-width: 900px) {
     .app { grid-template-columns: 1fr; }
     .sidebar { position: static; height: auto; flex-direction: row; align-items: center; gap: 4px;
                overflow-x: auto; padding: 10px 12px; border-right: 0; border-bottom: 1px solid var(--line); }
-    .brand { margin-right: 8px; } .brand span, .nav-label, .side-foot { display: none; }
+    .brand { margin-right: 8px; } .brand-text span, .nav-label, .side-foot { display: none; }
     .nav-group { flex-direction: row; }
     .page { padding: 16px; }
     .gen-grid { grid-template-columns: 1fr; }
   }
-  section { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; }
-  section + section { margin-top: 16px; }
-  h2 { margin: 0 0 12px; font-size: 14px; font-weight: 650; text-transform: uppercase; letter-spacing: .04em;
-       color: var(--muted); }
-  label { display: block; font-size: 13px; font-weight: 600; margin: 12px 0 4px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px;
+            box-shadow: 0 1px 2px rgba(16, 24, 40, .04); }
+  h2 { margin: 0 0 12px; font-size: 15px; font-weight: 650; color: var(--ink); }
+  label, legend { display: block; font-size: 13px; font-weight: 600; margin: 14px 0 6px; padding: 0; }
   label .hint { font-weight: 400; color: var(--muted); }
-  input, select, textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px;
-       background: var(--bg); color: var(--ink); font: inherit; }
-  textarea { min-height: 64px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; }
-  input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+  input, select, textarea { width: 100%; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px;
+       background: var(--panel); color: var(--ink); font: inherit; font-size: 14px;
+       transition: border-color .15s, box-shadow .15s; }
+  input::placeholder, textarea::placeholder { color: var(--muted); opacity: .6; }
+  input:hover, select:hover, textarea:hover { border-color: var(--line-strong); }
+  textarea { min-height: 64px; font-family: var(--mono); font-size: 13px; }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent);
+       box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
   .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .check { display: flex; gap: 8px; align-items: center; font-weight: 400; }
   .check input { width: auto; }
-  button { margin-top: 14px; padding: 9px 16px; border: 0; border-radius: 6px; background: var(--accent);
-           color: var(--accent-ink); font: inherit; font-weight: 600; cursor: pointer; }
+  button { margin-top: 16px; padding: 10px 16px; border: 0; border-radius: 8px; background: var(--accent);
+           color: var(--accent-ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
+           transition: filter .15s, background-color .15s; }
+  button:hover:not(:disabled) { filter: brightness(1.08); }
+  button.block { width: 100%; }
   button.secondary, a.btn { background: transparent; color: var(--accent); border: 1px solid var(--line); margin-top: 0; }
-  a.btn { display: inline-block; padding: 9px 16px; border-radius: 6px; font-weight: 600; font-size: 15px;
+  a.btn { display: inline-block; padding: 10px 16px; border-radius: 8px; font-weight: 600; font-size: 14px;
           text-decoration: none; }
   a.btn:hover, button.secondary:hover { background: var(--bg); }
   button:disabled { opacity: .55; cursor: progress; }
@@ -103,7 +112,6 @@ PAGE = r"""<!DOCTYPE html>
                overflow: auto; max-height: 70vh; font: 12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
   ol.checklist { margin: 8px 0 0; padding-left: 20px; font-size: 14px; }
   .copied { color: var(--ok); font-size: 13px; }
-  .empty { color: var(--muted); text-align: center; padding: 40px 10px; }
   code, .mono { font-family: var(--mono); font-size: 13px; }
   pre.cmd { margin: 8px 0 0; padding: 10px 12px; border-radius: 6px; background: var(--code-bg); color: var(--code-ink);
             font: 13px/1.45 var(--mono); overflow-x: auto; }
@@ -113,7 +121,6 @@ PAGE = r"""<!DOCTYPE html>
   .kpi-value { margin: 4px 0 8px; font-size: 26px; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.2; }
   .kpi-value small { color: var(--muted); font-size: 15px; font-weight: 500; }
   .ov-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
-  .ov-grid section + section { margin-top: 0; }
   @media (max-width: 1100px) { .ov-grid { grid-template-columns: 1fr; } }
   .section-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
                   margin-bottom: 12px; }
@@ -147,14 +154,66 @@ PAGE = r"""<!DOCTYPE html>
   ul.sources .time { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
   ul.sources .detail { grid-column: 1 / -1; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
   .no-rows { color: var(--muted); padding: 20px 18px; text-align: center; }
+  .card-head { display: flex; align-items: center; gap: 12px; margin-bottom: 4px; }
+  .card-head h2 { margin: 0; }
+  .card-head p { margin: 1px 0 0; color: var(--muted); font-size: 13px; }
+  .step-num { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
+              background: var(--accent-soft); color: var(--accent); font-size: 13px; font-weight: 700; }
+  .stepper { display: flex; align-items: center; gap: 12px; margin: -4px 0 22px; padding: 14px 18px;
+             background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow-x: auto; }
+  .stepper li { display: flex; align-items: center; gap: 10px; flex: 1; min-width: max-content; list-style: none; }
+  .stepper li:not(:last-child)::after { content: ""; flex: 1; min-width: 24px; height: 2px; border-radius: 2px;
+                                        background: var(--line); }
+  .stepper li.done:not(:last-child)::after { background: var(--accent); }
+  .stepper .dot { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%;
+                  border: 2px solid var(--line); color: var(--muted); font-size: 12px; font-weight: 700; }
+  .stepper .dot svg { width: 14px; height: 14px; }
+  .stepper li.active .dot { border-color: var(--accent); background: var(--accent); color: var(--accent-ink);
+                            box-shadow: 0 0 0 4px var(--accent-soft); }
+  .stepper li.done .dot { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+  .stepper .label b { display: block; font-size: 13px; font-weight: 600; color: var(--muted); }
+  .stepper li.active .label b, .stepper li.done .label b { color: var(--ink); }
+  .stepper .label span { display: block; font-size: 12px; color: var(--muted); }
+  .type-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .type-card { position: relative; display: flex; gap: 10px; align-items: flex-start; margin: 0; padding: 11px 12px;
+               border: 1px solid var(--line); border-radius: 10px; cursor: pointer; font-weight: 400;
+               transition: border-color .15s, background-color .15s; }
+  .type-card:hover { border-color: var(--line-strong); }
+  .type-card input { position: absolute; opacity: 0; pointer-events: none; width: 1px; height: 1px; }
+  .type-card .icon { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px;
+                     background: var(--bg); color: var(--muted); }
+  .type-card .icon svg { width: 16px; height: 16px; }
+  .type-card b { display: block; font-size: 13px; font-weight: 600; line-height: 1.3; }
+  .type-card small { display: block; color: var(--muted); font-size: 12px; line-height: 1.35; margin-top: 2px; }
+  .type-card:has(input:checked) { border-color: var(--accent); background: var(--accent-soft);
+                                  box-shadow: 0 0 0 1px var(--accent); }
+  .type-card:has(input:checked) .icon { background: var(--accent); color: var(--accent-ink); }
+  .type-card:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .empty-state { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px;
+                 padding: 56px 24px; border: 1.5px dashed var(--line-strong); border-radius: 12px;
+                 background: transparent; box-shadow: none; }
+  .empty-icons { display: flex; margin-bottom: 14px; }
+  .empty-icons span { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 12px;
+                      background: var(--panel); border: 1px solid var(--line); color: var(--muted);
+                      box-shadow: 0 2px 6px rgba(16, 24, 40, .06); }
+  .empty-icons span:first-child { transform: rotate(-8deg) translate(6px, 4px); }
+  .empty-icons span:nth-child(2) { position: relative; z-index: 1; color: var(--accent); }
+  .empty-icons span:last-child { transform: rotate(8deg) translate(-6px, 4px); }
+  .empty-icons svg { width: 20px; height: 20px; }
+  .empty-state h2 { margin: 0; font-size: 16px; }
+  .empty-state p { margin: 0; max-width: 420px; color: var(--muted); font-size: 14px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; margin-top: 14px; padding: 5px 12px;
+          border-radius: 999px; background: var(--ok-bg); color: var(--ok); font-size: 12px; font-weight: 600; }
+  .chip svg { width: 14px; height: 14px; }
+  @media (max-width: 520px) { .type-grid { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
 <div class="app">
 <aside class="sidebar">
   <div class="brand">
-    <span class="brand-mark" aria-hidden="true">AS</span>
-    <div><b>ASN Toolkit</b><span id="brand-sub">Sem perfil do roteador</span></div>
+    <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M10.8 7.2 6.2 16.8M13.2 7.2l4.6 9.6M7.5 19h9"/></svg></span>
+    <div class="brand-text"><b>ASN Toolkit</b><span id="brand-sub">Sem perfil do roteador</span></div>
   </div>
   <nav class="nav-group" aria-label="Painel">
     <p class="nav-label">Painel</p>
@@ -233,26 +292,36 @@ PAGE = r"""<!DOCTYPE html>
 <div class="page hidden" id="view-generator">
   <div class="page-head">
     <div><h1>Gerador de sessão BGP</h1>
-      <p>Busca o AS-SET e os prefixos do vizinho no PeeringDB e no IRR e gera a configuração com filtros de boas práticas. Nada é aplicado no roteador.</p></div>
+      <p>Busca o AS-SET e os prefixos do vizinho no PeeringDB e no IRR e gera a configuração com filtros de boas práticas.</p></div>
   </div>
+  <ol class="stepper" id="stepper" aria-label="Etapas">
+    <li data-step="1"><span class="dot">1</span><span class="label"><b>Vizinho</b><span>ASN e AS-SET</span></span></li>
+    <li data-step="2"><span class="dot">2</span><span class="label"><b>Sessão</b><span>Fabricante, IPs e filtros</span></span></li>
+    <li data-step="3"><span class="dot">3</span><span class="label"><b>Configuração</b><span>Revisar e aplicar</span></span></li>
+  </ol>
 <div class="gen-grid">
-  <div>
+  <div class="stack">
     <section>
-      <h2>1. Vizinho</h2>
+      <div class="card-head"><span class="step-num" aria-hidden="true">1</span>
+        <div><h2>Vizinho</h2><p>Quem é o vizinho e que tipo de sessão</p></div></div>
       <form id="lookup-form" autocomplete="off">
-        <label for="session_type">Tipo de sessão</label>
-        <select id="session_type" name="session_type"></select>
+        <fieldset>
+          <legend>Tipo de sessão</legend>
+          <div class="type-grid" id="type-grid"></div>
+        </fieldset>
+        <select id="session_type" name="session_type" class="hidden" aria-hidden="true" tabindex="-1"></select>
         <label for="asn">ASN do vizinho</label>
         <input id="asn" name="asn" placeholder="AS64500" required inputmode="text">
         <label for="as_set">AS-SET <span class="hint">(opcional: padrão é o do PeeringDB)</span></label>
         <input id="as_set" name="as_set" placeholder="AS-EXEMPLO">
-        <button type="submit" id="lookup-btn">Buscar no IRR</button>
+        <button type="submit" id="lookup-btn" class="block">Buscar no IRR</button>
       </form>
       <div id="lookup-error" class="msg error hidden" role="alert"></div>
     </section>
 
     <section id="session-section" class="hidden">
-      <h2>2. Sessão</h2>
+      <div class="card-head"><span class="step-num" aria-hidden="true">2</span>
+        <div><h2>Sessão</h2><p>Seu roteador, IPs e filtros</p></div></div>
       <form id="gen-form" autocomplete="off">
         <label for="vendor">Fabricante do seu roteador</label>
         <select id="vendor" name="vendor"></select>
@@ -314,13 +383,13 @@ PAGE = r"""<!DOCTYPE html>
         <label for="name_prefix">Prefixo nos nomes <span class="hint">(opcional, ex.: LAB para testar)</span></label>
         <input id="name_prefix" name="name_prefix" maxlength="16" pattern="[A-Za-z][A-Za-z0-9_]*">
         <label class="check"><input type="checkbox" id="include_shared" name="include_shared" checked> Incluir objetos compartilhados (bogons, seus blocos) <span class="hint">— desmarque se já aplicou em outra sessão neste roteador</span></label>
-        <button type="submit" id="gen-btn">Gerar configuração</button>
+        <button type="submit" id="gen-btn" class="block">Gerar configuração</button>
       </form>
       <div id="gen-error" class="msg error hidden" role="alert"></div>
     </section>
   </div>
 
-  <div>
+  <div class="stack">
     <section id="summary" class="hidden" aria-live="polite">
       <h2>Dados encontrados</h2>
       <p class="peer-name" id="sum-name"></p>
@@ -350,7 +419,16 @@ PAGE = r"""<!DOCTYPE html>
       <ol class="checklist" id="apply-steps"></ol>
     </section>
 
-    <section id="placeholder"><p class="empty">Informe o ASN do vizinho e clique em <b>Buscar no IRR</b>.</p></section>
+    <section id="placeholder" class="empty-state">
+      <div class="empty-icons" aria-hidden="true">
+        <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
+        <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M10.8 7.2 6.2 16.8M13.2 7.2l4.6 9.6M7.5 19h9"/></svg></span>
+        <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M10 13l-2 2 2 2M14 13l2 2-2 2"/></svg></span>
+      </div>
+      <h2>Nenhum vizinho carregado</h2>
+      <p>Escolha o tipo de sessão, informe o ASN e clique em <b>Buscar no IRR</b>. Aqui aparecem o AS-SET, os prefixos encontrados e depois a configuração pronta para revisar.</p>
+      <span class="chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg>Nada é aplicado no roteador</span>
+    </section>
   </div>
 </div>
 </div>
@@ -394,6 +472,49 @@ PAGE = r"""<!DOCTYPE html>
     }));
   }
   function sessionType() { return $("session_type").value; }
+
+  const ICON = (d) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + "</svg>";
+  const TYPE_INFO = {
+    customer: ["Cliente de trânsito", "Recebe os prefixos do cliente e anuncia rotas para ele",
+               ICON('<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/>')],
+    peer: ["Peering bilateral", "Troca de rotas próprias e de clientes",
+           ICON('<path d="M7 7h11l-3-3M17 17H6l3 3"/>')],
+    upstream: ["Upstream", "Operadora de trânsito: full table ou default",
+               ICON('<path d="M17.5 19a4.5 4.5 0 0 0 0-9h-1.3A7 7 0 1 0 4 15.3"/><path d="M12 12v9M8 17l4 4 4-4"/>')],
+    ixrs: ["IX / Route Server", "Sessão com o route server do PTT",
+           ICON('<rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/>')],
+  };
+  function renderTypes() {  // cards no lugar do select; o select escondido continua guardando o valor
+    $("type-grid").replaceChildren(...Object.entries(meta.session_types).map(([key, fallback]) => {
+      const [title, desc, icon] = TYPE_INFO[key] || [fallback, "", ICON('<circle cx="12" cy="12" r="8"/>')];
+      const card = document.createElement("label");
+      card.className = "type-card";
+      const input = document.createElement("input");
+      input.type = "radio"; input.name = "session_type_card"; input.value = key;
+      input.checked = sessionType() === key;
+      input.addEventListener("change", () => {
+        $("session_type").value = key;
+        $("session_type").dispatchEvent(new Event("change"));
+      });
+      const ic = document.createElement("span"); ic.className = "icon"; ic.innerHTML = icon;  // SVG fixo, sem dado externo
+      const text = document.createElement("span");
+      const b = document.createElement("b"); b.textContent = title;
+      const small = document.createElement("small"); small.textContent = desc;
+      text.append(b, small);
+      card.append(input, ic, text);
+      return card;
+    }));
+  }
+  const CHECK = ICON('<path d="M20 6 9 17l-5-5"/>');
+  function setStep(n) {
+    document.querySelectorAll("#stepper li").forEach((li) => {
+      const step = Number(li.dataset.step);
+      li.classList.toggle("done", step < n);
+      li.classList.toggle("active", step === n);
+      if (step === n) li.setAttribute("aria-current", "step"); else li.removeAttribute("aria-current");
+      li.querySelector(".dot").innerHTML = step < n ? CHECK : String(step);
+    });
+  }
   function syncVendorFields() {
     const junos = $("vendor").value === "junos";
     const useProfile = junos && meta && meta.profile && $("use_profile").checked;
@@ -423,6 +544,8 @@ PAGE = r"""<!DOCTYPE html>
     meta = await api("/api/meta");
     const d = saved();
     fillSelect($("session_type"), meta.session_types, d.session_type);
+    renderTypes();
+    setStep(1);
     fillSelect($("vendor"), meta.vendors, d.vendor);
     fillSelect($("export_mode"), meta.export_modes, "full");
     $("local_asn").value = d.local_asn || "";
@@ -455,6 +578,7 @@ PAGE = r"""<!DOCTYPE html>
     try {
       lookup = await api("/api/lookup", { asn: $("asn").value, as_set: $("as_set").value, session_type: sessionType() });
       renderSummary();
+      setStep(2);
       show($("session-section"), true);
       show($("placeholder"), false);
       show($("result"), false);
@@ -519,6 +643,7 @@ PAGE = r"""<!DOCTYPE html>
       $("checklist").replaceChildren(...items(r.checklist));
       $("apply-steps").replaceChildren(...items(r.apply_steps));
       show($("result"), true);
+      setStep(3);
       $("result").scrollIntoView({ behavior: "smooth", block: "start" });
     } catch (e) {
       error($("gen-error"), e.message);
