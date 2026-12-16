@@ -279,33 +279,33 @@ def whois_query(host: str, query: str, timeout: float, port: int = 43) -> str:
 
 
 def irr_lookup_route(prefix: str, timeout: float) -> dict[str, Any]:
+    """route/route6 exatos do prefixo em todos os bancos IRR (RADB, TC, LACNIC...), via HTTPS no IRRd da NTT.
+
+    Antes usava whois na porta 43 do RADB, que muitas redes bloqueiam na saida. O pseudo-banco RPKI
+    do IRRd (ROAs) fica de fora: aqui interessa so o route object.
+    """
     network = ipaddress.ip_network(prefix, strict=False)
     object_type = "route6" if network.version == 6 else "route"
-    query = f"-T {object_type} {prefix}\n"
+    fragment = "RPSLRoute6" if network.version == 6 else "RPSLRoute"
+    query = ('{ rpslObjects(objectClass: ["%s"], ipExact: "%s") { source ... on %s { prefix asn descr mntBy } } }'
+             % (object_type, network.with_prefixlen, fragment))
     try:
-        raw = whois_query("whois.radb.net", query, timeout)
-    except OSError as exc:
+        data = irr_graphql(query, timeout)
+    except (ToolError, OSError) as exc:
         return {"status": "unknown", "reason": str(exc), "objects": []}
 
     objects: list[dict[str, str]] = []
-    current: dict[str, str] = {}
-    for line in raw.splitlines():
-        if not line.strip():
-            if current:
-                objects.append(current)
-                current = {}
+    for item in data.get("rpslObjects") or []:
+        if not isinstance(item, dict) or item.get("source") == "RPKI" or item.get("asn") is None:
             continue
-        if line.startswith("%") or ":" not in line:
-            continue
-        key, value = line.split(":", 1)
-        key = key.strip().lower()
-        value = value.strip()
-        if key in {object_type, "origin", "descr", "mnt-by", "source"} and key not in current:
-            current[key] = value
-    if current:
-        objects.append(current)
-
-    origins = sorted({normalize_asn(item["origin"]) for item in objects if item.get("origin")})
+        objects.append({
+            object_type: str(item.get("prefix") or network.with_prefixlen),
+            "origin": f"AS{item['asn']}",
+            "descr": str((item.get("descr") or [""])[0]),
+            "mnt-by": str((item.get("mntBy") or [""])[0]),
+            "source": str(item.get("source") or ""),
+        })
+    origins = sorted({normalize_asn(item["origin"]) for item in objects})
     return {"status": "found" if objects else "not_found", "type": object_type, "origins": origins, "objects": objects}
 
 
@@ -1407,7 +1407,7 @@ def run_doctor(timeout: float, ixbr: str) -> tuple[bool, list[list[str]]]:
         ("PeeringDB", lambda: peeringdb_net("AS15169", timeout)),
         ("RDAP", lambda: rdap_lookup("AS15169", timeout)),
         ("IX.br", lambda: ix_br_participants(ixbr, timeout)),
-        ("RADb IRR", lambda: irr_lookup_route("8.8.8.0/24", timeout)),
+        ("IRR (NTT)", lambda: irr_lookup_route("8.8.8.0/24", timeout)),
     ]
     rows: list[list[str]] = []
     ok = True

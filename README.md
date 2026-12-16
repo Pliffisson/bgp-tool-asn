@@ -95,7 +95,7 @@ Opções de todos os comandos: `--json` (saída JSON), `--timeout`, `--no-color`
 O `check-meus-blocos` compara o que a internet vê com o que você definiu em `meus-blocos.json`:
 - origem esperada (RIPEstat);
 - status RPKI (válido, inválido, sem ROA);
-- objeto route/route6 no IRR (RADb) e a origem registrada nele;
+- objeto route/route6 no IRR (RADB, TC, LACNIC, REGISTROBR… pelo IRRd da NTT, via HTTPS) e a origem registrada nele;
 - upstreams vistos contra os esperados.
 
 ```bash
@@ -108,7 +108,7 @@ Opções úteis:
 - `--diff-last` / `--only-changes`: compara com a execução anterior. `--only-changes` imprime só o que mudou, bom para cron.
 - `--fail-on-alert`: sai com código 2 se houver alerta, para scripts e monitoração.
 - `--keep-going`: não para no primeiro prefixo que falhar.
-- `--no-irr`: pula a consulta ao IRR (whois porta 43 bloqueada, por exemplo).
+- `--no-irr`: pula a consulta ao IRR.
 - `--snapshot`: onde salvar o resultado (padrão `.asn-toolkit-last.json`). O painel e o `prometheus` leem esse arquivo.
 
 Exemplo de `meus-blocos.json`. Os campos da raiz valem para todos os prefixos, e cada prefixo pode sobrescrevê-los:
@@ -193,7 +193,7 @@ Métricas por prefixo: `bgp_prefix_origin_ok`, `bgp_prefix_alerts`, `bgp_prefix_
 - [RIPEstat Data API](https://stat.ripe.net/docs/data_api): visibilidade, AS-PATH e RPKI
 - [PeeringDB API](https://www.peeringdb.com/apidocs/): redes e IXs
 - [NTT IRRd (GraphQL)](https://rr.ntt.net/): AS-SETs e prefixos para o gerador
-- [RADb](https://www.radb.net/): objetos route/route6 (whois, porta 43)
+- [IRRd da NTT](https://rr.ntt.net/): objetos route/route6 de RADB, TC, LACNIC, REGISTROBR e outros, via HTTPS (não precisa da porta 43)
 - [rdap.org](https://rdap.org/): registros RDAP
 - [IX.br (participantes)](https://ix.br/particip/)
 - [Team Cymru (IP to ASN)](https://team-cymru.com/community-services/ip-to-asn-mapping/): opcional, com `prefix --cymru`
