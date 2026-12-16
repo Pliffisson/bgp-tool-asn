@@ -26,7 +26,7 @@ for version in "${versions[@]}"; do
 done
 
 echo "==> Build do container"
-if docker build --quiet -t asn-toolkit:local . >/dev/null && docker run --rm asn-toolkit:local --help >/dev/null; then
+if docker build --quiet -t asn-toolkit:local . >/dev/null && docker run --rm --cpus 1 --memory 256m --memory-swap 256m --pids-limit 64 asn-toolkit:local --help >/dev/null; then
     echo "    OK (imagem asn-toolkit:local)"
 else
     echo "    FALHOU (rode: docker build -t asn-toolkit:local .)"

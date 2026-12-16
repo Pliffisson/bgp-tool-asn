@@ -60,8 +60,14 @@ Depois da instalação, você pode trocar `python3 src/asn_toolkit/__init__.py` 
 O build roda a suíte de testes; se algum teste falhar, a imagem não é gerada.
 ```bash
 docker build -t asn-toolkit .
-docker run --rm asn-toolkit doctor
-docker run --rm -v "$PWD:/data" asn-toolkit check-meus-blocos --config meus-blocos.json --report relatorio.md
+docker run --rm --cpus 1 --memory 256m --memory-swap 256m --pids-limit 64 asn-toolkit doctor
+docker run --rm --cpus 1 --memory 256m --memory-swap 256m --pids-limit 64 \
+  -v "$PWD:/data" asn-toolkit check-meus-blocos --config meus-blocos.json --report relatorio.md
+```
+Os limites de CPU e memória acima são os recomendados: a ferramenta usa uma única thread e cada comando consome menos de 20 MiB de RAM. O `compose.yaml` já traz esses limites:
+```bash
+docker compose build
+docker compose run --rm asn-toolkit doctor
 ```
 Para testar em outra versão do Python: `docker build --target test --build-arg PYTHON_VERSION=3.10 .`
 
