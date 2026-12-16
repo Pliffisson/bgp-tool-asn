@@ -1,24 +1,106 @@
-# Roda o ASN Toolkit em container com limites de CPU e memoria.
+# ASN Toolkit em container: painel web + check agendado dos seus blocos.
 #
-#   docker compose build
+#   cp .env.example .env           # ajuste porta, intervalo e perfil (opcional)
+#   docker compose up -d --build   # sobe painel e verificador
+#   docker compose logs -f verificador
+#   docker compose down            # para tudo (o snapshot fica em ./estado)
+#
+# CLI avulsa, com o diretorio do projeto em /data:
 #   docker compose run --rm asn-toolkit doctor
-#   docker compose run --rm asn-toolkit prefix 8.8.8.0/24
+#   docker compose run --rm asn-toolkit prefix 203.0.113.0/24
+#
+# Servicos:
+#   painel       asn-toolkit serve, so em 127.0.0.1 no host (o painel nao tem login).
+#   verificador  roda check-meus-blocos a cada ASN_TOOLKIT_INTERVALO segundos e grava
+#                o snapshot que o painel mostra. Le meus-blocos.json da raiz do projeto.
+#
+# Estado (snapshot e cache) fica numa pasta local, ASN_TOOLKIT_ESTADO (padrao ./estado).
+# A pasta precisa existir antes do "up" (mkdir -p estado): o compose nao a cria, para
+# ela nao nascer com dono root. Os containers rodam com o seu UID/GID (ASN_TOOLKIT_UID e
+# ASN_TOOLKIT_GID no .env), entao os arquivos gravados ficam no seu nome.
 #
 # Medido na v0.1.0: pico de 15-18 MiB de RAM e menos de 1,2 s de CPU por
 # comando (o resto do tempo e espera de rede). A ferramenta usa uma unica
 # thread, entao 1 CPU basta; 256 MiB deixam folga para configs grandes no
 # check-meus-blocos. Ajuste aqui se precisar de mais.
+
+x-limites: &limites
+  user: "${ASN_TOOLKIT_UID:-1000}:${ASN_TOOLKIT_GID:-1000}"
+  deploy:
+    resources:
+      limits:
+        cpus: "1.0"
+        memory: 256M
+        pids: 64
+  # Igual a memory: sem swap extra, o limite de 256M vale de verdade.
+  memswap_limit: 256M
+
 services:
-  asn-toolkit:
+  painel:
+    <<: *limites
     build: .
     image: asn-toolkit:latest
+    restart: unless-stopped
+    working_dir: /estado
+    entrypoint: ["sh", "-c"]
+    # O perfil do roteador e opcional: sem ASN_TOOLKIT_PERFIL, /dev/null entra no
+    # lugar e o painel sobe sem perfil.
+    command:
+      - |
+        set -- serve --host 0.0.0.0 --port 8080 --snapshot /estado/last.json
+        if [ -s /config/perfil.json ]; then set -- "$$@" --profile /config/perfil.json; fi
+        exec asn-toolkit "$$@"
+    ports:
+      - "127.0.0.1:${ASN_TOOLKIT_PORTA:-8090}:8080"
+    volumes:
+      - type: bind
+        source: ${ASN_TOOLKIT_ESTADO:-./estado}
+        target: /estado
+        bind:
+          create_host_path: false
+      - ${ASN_TOOLKIT_PERFIL:-/dev/null}:/config/perfil.json:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/meta', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+  verificador:
+    <<: *limites
+    image: asn-toolkit:latest
+    depends_on:
+      painel:
+        condition: service_started
+    restart: unless-stopped
+    working_dir: /estado
+    entrypoint: ["sh", "-c"]
+    environment:
+      INTERVALO: ${ASN_TOOLKIT_INTERVALO:-3600}
+    command:
+      - |
+        while true; do
+          if [ -f /data/meus-blocos.json ]; then
+            echo "$$(date -u +%FT%TZ) check-meus-blocos"
+            asn-toolkit check-meus-blocos --config /data/meus-blocos.json \
+              --snapshot /estado/last.json --keep-going --no-color \
+              || echo "check falhou; tenta de novo no proximo ciclo"
+          else
+            echo "$$(date -u +%FT%TZ) sem /data/meus-blocos.json; crie o arquivo na raiz do projeto"
+          fi
+          sleep "$$INTERVALO"
+        done
+    volumes:
+      - type: bind
+        source: ${ASN_TOOLKIT_ESTADO:-./estado}
+        target: /estado
+        bind:
+          create_host_path: false
+      - .:/data:ro
+
+  asn-toolkit:
+    <<: *limites
+    image: asn-toolkit:latest
+    profiles: ["cli"]
     volumes:
       - .:/data
-    deploy:
-      resources:
-        limits:
-          cpus: "1.0"
-          memory: 256M
-          pids: 64
-    # Igual a memory: sem swap extra, o limite de 256M vale de verdade.
-    memswap_limit: 256M
