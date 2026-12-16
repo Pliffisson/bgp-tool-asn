@@ -2012,7 +2012,16 @@ def api_asn_info(payload: dict[str, Any], timeout: float, max_members: int) -> d
     member_rows = [{"asn": m, "sets": in_sets.get(m) or []} for m in irr.get("members") or []]
 
     family = lambda items, v: sum(1 for p in items if (":" in p) == (v == 6))  # noqa: E731
-    weak = set(irr.get("weak_prefixes") or [])
+    # So o que e do proprio ASN: o aviso de fonte fraca do cone (prefixos de clientes do AS-SET) e do gerador.
+    warnings = [w for w in warnings if "Continuam aceitos, mas essas fontes" not in w]
+    weak_rows = [row for row in own_rows if row["weak"]]
+    weak = {row["prefix"] for row in weak_rows}
+    if weak_rows:
+        names = sorted({n for row in weak_rows for n in row["sources"]})
+        sample = ", ".join(row["prefix"] for row in weak_rows[:5]) + (
+            f" e mais {len(weak_rows) - 5}" if len(weak_rows) > 5 else "")
+        warnings.append(f"{len(weak_rows)} route object(s) de {asn} so em {'/'.join(names)} e sem ROA: {sample}. "
+                        "Essas fontes nao conferem o dono do bloco; crie a ROA no RPKI")
     prefix_rows = []
     for p in announced:
         # A visibilidade chega depois, por /api/asn/detail.
@@ -2109,7 +2118,8 @@ def api_lookup(payload: dict[str, Any], timeout: float, max_members: int) -> dic
 
 
 DASHBOARD_DAYS = 365  # 2 anos de atividade levam ~60 s no RIPEstat; 1 ano leva ~8 s
-DASHBOARD_TTL = 600.0  # segundos que a Visao geral reaproveita os dados de um ASN
+DASHBOARD_TTL = 600.0  # segundos que o painel reaproveita os dados de um ASN
+DASHBOARD_PARTIAL_TTL = 60.0  # resultado com fonte fora do ar: tenta de novo logo
 _dashboard_cache: dict[str, tuple[float, dict[str, Any]]] = {}
 _dashboard_lock = threading.Lock()
 
@@ -2200,10 +2210,12 @@ def cached_dashboard(asn_value: str, timeout: float, max_members: int, refresh: 
     key = normalize_asn(asn_value) if re.fullmatch(r"(?:AS)?\d{1,10}", str(asn_value).strip(), re.I) else ""
     with _dashboard_lock:  # uma montagem por vez: a pagina pode pedir de novo durante a primeira
         hit = _dashboard_cache.get(key)
-        if hit and not refresh and time.monotonic() - hit[0] < DASHBOARD_TTL:
+        if hit and not refresh and time.monotonic() < hit[0]:
             return dict(hit[1], cached=True)
         data = api_dashboard(asn_value, timeout, max_members)
-        _dashboard_cache[key] = (time.monotonic(), data)
+        info = data.get("info") or {}
+        partial = bool(data.get("failed")) or any("indisponivel" in w for w in info.get("warnings") or [])
+        _dashboard_cache[key] = (time.monotonic() + (DASHBOARD_PARTIAL_TTL if partial else DASHBOARD_TTL), data)
         return dict(data, cached=False)
 
 

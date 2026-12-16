@@ -63,6 +63,12 @@ class DashboardTest(unittest.TestCase):
         with self.assertRaises(toolkit.ToolError):
             toolkit.api_dashboard("AS-EXEMPLO", 5, 500)
 
+    def test_security_only_counts_the_asns_own_route_objects(self):
+        info = toolkit.api_dashboard("AS64500", 5, 500, today=TODAY)["info"]
+        # O cone do AS-SET (clientes) nao entra na verificacao nem no aviso de fonte fraca.
+        self.assertEqual(info["weak_irr"], sorted(r["prefix"] for r in info["route_objects"] if r["weak"]))
+        self.assertFalse(any("Continuam aceitos" in w for w in info["warnings"]))
+
     def test_cache(self):
         toolkit._dashboard_cache.clear()
         self.addCleanup(toolkit._dashboard_cache.clear)
@@ -71,6 +77,15 @@ class DashboardTest(unittest.TestCase):
             self.assertTrue(toolkit.cached_dashboard("AS64500", 5, 500)["cached"])
             self.assertFalse(toolkit.cached_dashboard("AS64500", 5, 500, refresh=True)["cached"])
         self.assertEqual(call.call_count, 2)
+
+    def test_partial_result_expires_sooner(self):
+        toolkit._dashboard_cache.clear()
+        self.addCleanup(toolkit._dashboard_cache.clear)
+        partial = {"asn": "AS64500", "failed": [], "info": {"warnings": ["RIPEstat (vizinhos) indisponivel: Timeout"]}}
+        with mock.patch.object(toolkit, "api_dashboard", return_value=partial), \
+                mock.patch.object(toolkit.time, "monotonic", side_effect=[1000.0, 1061.0, 1061.0]):
+            toolkit.cached_dashboard("AS64500", 5, 500)
+            self.assertFalse(toolkit.cached_dashboard("AS64500", 5, 500)["cached"])
 
     def test_detail_cache_skips_partial_results(self):
         toolkit._detail_cache.clear()

@@ -1995,11 +1995,11 @@ PAGE = r"""<!DOCTYPE html>
         el("span", null, r.members_total != null ? nf(r.members_total) : "–"),
         badge(r.peeringdb ? ["declarado", "ok"] : ["não", "neutral"])],
       empty: "Nenhum AS-SET no IRR nem no PeeringDB." },
-    cone: { title: "Cone dos AS-SETs", desc: "Prefixos registrados no IRR para todos os ASNs dos AS-SETs.",
+    cone: { title: "Prefixos do cone", desc: "Prefixos no IRR de todos os ASNs dos AS-SETs, incluindo os de clientes declarados neles.",
       head: ["Prefixo"], rows: (d) => prefixList(d.cone), key: (r) => r.prefix, cells: prefixCells,
       empty: (d) => d.too_large ? "AS-SET de operadora (" + nf(d.members_total) + " ASNs): o cone não é expandido."
                                 : d.as_sets.length ? "Os AS-SETs não têm prefixos no IRR." : "Sem AS-SET." },
-    members: { title: "ASNs dos AS-SETs", desc: "Clique no ASN para consultá-lo.",
+    members: { title: "ASNs membros", desc: "ASNs declarados nos AS-SETs (o próprio e os clientes). Clique para consultar.",
       head: ["ASN", "AS-SETs"], rows: (d) => d.member_rows || d.members.map((a) => ({ asn: a, sets: [] })),
       key: (r) => r.asn + " " + (r.sets || []).join(" "),
       cells: (r) => [asnLink(r.asn), el("span", "mono", (r.sets || []).join(" ") || "–")], empty: "Sem AS-SET." },
@@ -2037,8 +2037,8 @@ PAGE = r"""<!DOCTYPE html>
     { key: "low_vis", nav: "Baixa visibilidade", label: "Baixa visibilidade", bad: "pouco visto", level: "warn",
       desc: "Vistos por menos de 10% dos pares full table do RIS.",
       list: (d) => d.prefix_rows.filter((r) => visBucket(r.visibility) === "low").map((r) => r.prefix) },
-    { key: "weak_irr", nav: "IRR sem ROA", label: "IRR sem ROA (RADB/TC)", bad: "fonte fraca", level: "warn",
-      desc: "Prefixos do cone só em bancos que não conferem o dono e sem ROA.", list: (d) => d.weak_irr || [] },
+    { key: "weak_irr", nav: "IRR sem ROA", label: "Route objects sem ROA (RADB/TC)", bad: "fonte fraca", level: "warn",
+      desc: "Route objects deste ASN só em bancos que não conferem o dono (RADB, TC…) e sem ROA.", list: (d) => d.weak_irr || [] },
   ];
   for (const s of SECURITY) {
     PANELS[s.key] = { title: s.label, desc: s.desc, head: ["Prefixo"], rows: (d) => prefixList(s.list(d)),
@@ -2069,7 +2069,7 @@ PAGE = r"""<!DOCTYPE html>
   }
 
   const NEIGHBOUR_TABS = ["neighbours", "provider", "customer", "uncertain"];
-  const tabOf = (key) => NEIGHBOUR_TABS.includes(key) ? "neighbours"
+  const tabOf = (key) => NEIGHBOUR_TABS.includes(key) ? "neighbours" : ["cone", "members"].includes(key) ? "assets"
     : SECURITY.some((x) => x.key === key) ? "security" : key;
   function tabItems(d) {
     const issues = SECURITY.reduce((a, x) => a + x.list(d).length, 0);
@@ -2079,8 +2079,6 @@ PAGE = r"""<!DOCTYPE html>
       ["neighbours", "Vizinhos", d.neighbours.length],
       ["routes", "Route objects", d.own_v4 + d.own_v6],
       ["assets", "AS-SETs", (d.as_set_rows || d.as_sets).length],
-      ["cone", "Cone", d.too_large ? "—" : d.cone_v4 + d.cone_v6],
-      ["members", "ASNs", d.members_total],
       ["ixs", "IXs", d.ixs.length],
       ["facilities", "Facilidades", (d.facilities || []).length],
       ["security", "Segurança", issues, issues ? (crit ? "crit" : "warn") : ""],
@@ -2091,6 +2089,8 @@ PAGE = r"""<!DOCTYPE html>
     const kind = (t) => d.neighbours.filter((n) => n.type === t).length;
     if (tab === "neighbours") return [["neighbours", "Todos", d.neighbours.length], ["provider", "Operadoras", kind("provider")],
                                       ["customer", "Clientes", kind("customer")], ["uncertain", "Indefinidos", kind("uncertain")]];
+    if (tab === "assets") return [["assets", "AS-SETs", (d.as_set_rows || d.as_sets).length], ["members", "ASNs membros", d.members_total],
+                                  ["cone", "Prefixos do cone", d.too_large ? "—" : d.cone_v4 + d.cone_v6]];
     if (tab === "security") return [["security", "Resumo"], ...SECURITY.map((x) =>
       [x.key, x.nav, x.key === "low_vis" && detailPending() ? "…" : x.list(d).length])];
     if (tab === "prefixes") {
