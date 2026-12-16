@@ -1498,15 +1498,17 @@ PAGE = r"""<!DOCTYPE html>
     k4.append(el("span", "lbl", "Vizinhos no BGP"), el("span", "val", nf(nb.length)),
               el("div", "delta", nf(prov) + (prov === 1 ? " operadora" : " operadoras") + " · " + nf(cust) + (cust === 1 ? " cliente" : " clientes")));
     const rows = (info.prefix_rows || []).filter((r) => !r.bogon);
-    const healthy = rows.filter((r) => r.rpki === "valid" && r.in_irr).length;
-    const noRoa = rows.filter((r) => r.rpki !== "valid").length, noIrr = rows.filter((r) => !r.in_irr).length;
+    const roaOk = (r) => r.rpki === "valid" || !!r.accepted;
+    const healthy = rows.filter((r) => roaOk(r) && r.in_irr).length;
+    const noRoa = rows.filter((r) => !roaOk(r)).length, noIrr = rows.filter((r) => !r.in_irr).length;
+    const acc = rows.filter((r) => r.accepted && r.rpki !== "valid").length;
     const k5 = el("div", "d-kpi wide"), rr = el("div", "ring-row");
     k5.style.animationDelay = "160ms";
     rr.append(el("span", "val", rows.length ? Math.round(healthy / rows.length * 100) + "%" : "–"), ringEl(rows.length ? healthy / rows.length : 0));
     const okAll = rows.length && healthy === rows.length;
     k5.append(el("span", "lbl", "Prefixos saudáveis"), rr,
               el("div", "delta " + (okAll ? "good" : rows.length ? "warn" : ""),
-                 !rows.length ? "nenhum prefixo anunciado" : okAll ? "todos com ROA válido e IRR"
+                 !rows.length ? "nenhum prefixo anunciado" : okAll ? (acc ? "ROA válido ou aceito (" + nf(acc) + ") e IRR" : "todos com ROA válido e IRR")
                  : [noRoa && nf(noRoa) + " sem ROA válido", noIrr && nf(noIrr) + " sem IRR"].filter(Boolean).join(" · ")));
     $("d-kpis").replaceChildren(...items, k4, k5);
   }
@@ -1782,6 +1784,11 @@ PAGE = r"""<!DOCTYPE html>
     return "6" + full.map((x) => x.padStart(4, "0")).join(":") + "/" + (len || "").padStart(3, "0");
   }
   const RPKI_ORDER = { valid: 0, not_found: 1, unknown: 2 };
+  function acceptedBadge(r) {
+    const b = badge(["sem ROA · aceito", "neutral"]);
+    b.title = "Aceito no perfil (accepted_no_roa): " + r.accepted;
+    return b;
+  }
   // Aba Prefixos: a tabela do painel, com ordenação, família, fontes do IRR e visibilidade.
   function renderPrefixTab(q) {
     const info = asnInfo, srcs = {};
@@ -1816,7 +1823,7 @@ PAGE = r"""<!DOCTYPE html>
       const tr = el("tr"), p = el("td");
       p.append(el("span", "mono", r.prefix));
       if (r.bogon) p.append(el("span", "sub", "bogon"));
-      const rp = el("td"); rp.append(rpkiBadge(r.rpki));
+      const rp = el("td"); rp.append(r.accepted && r.rpki !== "valid" ? acceptedBadge(r) : rpkiBadge(r.rpki));
       const ir = el("td"), list = srcs[r.prefix] || [];
       ir.append(badge(r.in_irr ? ["com objeto", "ok"] : ["sem objeto", "warn"]));
       if (list.length) ir.append(el("span", "sub srcs", list.join(" · ")));
@@ -1986,7 +1993,8 @@ PAGE = r"""<!DOCTYPE html>
       head: ["Prefixo", "Fontes", "RPKI", "Anúncio"], rows: (d) => d.route_objects,
       key: (r) => r.prefix + " " + (r.sources || []).join(" "), cells: (r) => [el("span", "mono", r.prefix),
         el("span", "mono", (r.sources || []).join(" ") || "–"),
-        badge(r.rpki === "valid" ? ["com ROA", "ok"] : r.weak ? ["sem ROA", "warn"] : [r.rpki ? "sem ROA" : "–", "neutral"]),
+        r.accepted && r.rpki !== "valid" ? acceptedBadge(r)
+          : badge(r.rpki === "valid" ? ["com ROA", "ok"] : r.weak ? ["sem ROA", "warn"] : [r.rpki ? "sem ROA" : "–", "neutral"]),
         badge(r.announced ? ["anunciado", "ok"] : ["não anunciado", "neutral"])],
       empty: "Nenhum route/route6 com este ASN como origem no IRR." },
     assets: { title: "AS-SETs", desc: "AS-SETs do ASN no IRR e o declarado no PeeringDB.",
@@ -2014,7 +2022,7 @@ PAGE = r"""<!DOCTYPE html>
       key: (r) => r.name + " " + r.city, cells: (r) => [el("span", null, r.name), el("span", null, r.city || "–"),
         el("span", null, r.country || "–")], empty: "Sem facilidades no PeeringDB." },
     security: { title: "Segurança", desc: "O que dá para ver com dados públicos. Sequestro e vazamento de rota exigem coletores próprios e não aparecem aqui.",
-      head: ["Verificação", "Prefixos", "Situação"], rows: (d) => SECURITY.map((s) => ({ ...s, list: s.list(d) })),
+      head: ["Verificação", "Prefixos", "Situação"], rows: (d) => secItems(d).map((s) => ({ ...s, list: s.list(d) })),
       key: (r) => r.label, cells: (r) => {
         const b = el("button", "link", r.label); b.type = "button"; b.style.fontFamily = "inherit";
         b.addEventListener("click", () => selectPanel(r.key));
@@ -2040,10 +2048,17 @@ PAGE = r"""<!DOCTYPE html>
     { key: "weak_irr", nav: "IRR sem ROA", label: "Route objects sem ROA (RADB/TC)", bad: "fonte fraca", level: "warn",
       desc: "Route objects deste ASN só em bancos que não conferem o dono (RADB, TC…) e sem ROA.", list: (d) => d.weak_irr || [] },
   ];
+  SECURITY.push({ key: "accepted", nav: "Aceitos", label: "Sem ROA, aceitos no perfil", bad: "aceito", level: "neutral", info: true,
+    desc: "Prefixos em accepted_no_roa no perfil do roteador: sem ROA por motivo conhecido, sem alerta.",
+    list: (d) => (d.accepted_no_roa || []).map((x) => x.prefix) });
+  const secItems = (d) => SECURITY.filter((x) => !x.info || (d.accepted_no_roa || []).length);
   for (const s of SECURITY) {
     PANELS[s.key] = { title: s.label, desc: s.desc, head: ["Prefixo"], rows: (d) => prefixList(s.list(d)),
                       key: (r) => r.prefix, cells: prefixCells, empty: "Nenhum prefixo." };
   }
+  Object.assign(PANELS.accepted, { head: ["Prefixo", "Motivo"], rows: (d) => d.accepted_no_roa || [],
+    key: (r) => r.prefix + " " + r.reason, cells: (r) => [el("span", "mono", r.prefix), el("span", null, r.reason)],
+    empty: "Nenhum prefixo aceito no perfil." });
   for (const k of ["neighbours", "provider", "customer", "uncertain"]) {
     Object.assign(PANELS[k], {
       key: (r) => r.asn + " " + (r.name || ""),
@@ -2072,7 +2087,7 @@ PAGE = r"""<!DOCTYPE html>
   const tabOf = (key) => NEIGHBOUR_TABS.includes(key) ? "neighbours" : ["cone", "members"].includes(key) ? "assets"
     : SECURITY.some((x) => x.key === key) ? "security" : key;
   function tabItems(d) {
-    const issues = SECURITY.reduce((a, x) => a + x.list(d).length, 0);
+    const issues = SECURITY.reduce((a, x) => a + (x.info ? 0 : x.list(d).length), 0);
     const crit = SECURITY.some((x) => x.level === "crit" && x.list(d).length);
     return [
       ["prefixes", "Prefixos", d.prefix_rows.length],
@@ -2091,7 +2106,7 @@ PAGE = r"""<!DOCTYPE html>
                                       ["customer", "Clientes", kind("customer")], ["uncertain", "Indefinidos", kind("uncertain")]];
     if (tab === "assets") return [["assets", "AS-SETs", (d.as_set_rows || d.as_sets).length], ["members", "ASNs membros", d.members_total],
                                   ["cone", "Prefixos do cone", d.too_large ? "—" : d.cone_v4 + d.cone_v6]];
-    if (tab === "security") return [["security", "Resumo"], ...SECURITY.map((x) =>
+    if (tab === "security") return [["security", "Resumo"], ...secItems(d).map((x) =>
       [x.key, x.nav, x.key === "low_vis" && detailPending() ? "…" : x.list(d).length])];
     if (tab === "prefixes") {
       const v6 = d.prefix_rows.filter((r) => r.prefix.includes(":")).length;

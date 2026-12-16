@@ -1,6 +1,7 @@
 """Visao geral (painel do ASN): series do RIPEstat, cache e rota /api/dashboard."""
 import datetime as dt
 import json
+import os
 import threading
 import unittest
 import urllib.error
@@ -139,6 +140,54 @@ class DashboardRouteTest(unittest.TestCase):
             self.assertIn(marker, body)
         self.assertNotIn('id="view-asn"', body)
         self.assertNotIn('id="as-overview"', body)
+
+
+class AcceptedNoRoaTest(unittest.TestCase):
+    """Prefixos proprios sem ROA aceitos no perfil (ex.: bloco alugado cujo dono nao emite ROA)."""
+
+    def profile(self, accepted):
+        with open(os.path.join(os.path.dirname(__file__), "..", "examples", "perfil-exemplo.json"), encoding="utf-8") as f:
+            data = json.load(f)
+        data["accepted_no_roa"] = accepted
+        return toolkit.perfil.Profile.from_dict(data)
+
+    def dashboard(self):
+        rows = [{"prefix": "192.0.2.0/24", "sources": ["RADB"], "rpki": "unknown", "weak": True},
+                {"prefix": "198.51.100.0/24", "sources": ["RADB"], "rpki": "unknown", "weak": True},
+                {"prefix": "203.0.113.0/24", "sources": ["RADB", "RPKI"], "rpki": "valid", "weak": False}]
+        return {"asn": "AS64496", "info": {
+            "asn": "AS64496", "route_objects": rows, "weak_irr": ["192.0.2.0/24", "198.51.100.0/24"],
+            "prefix_rows": [{"prefix": "192.0.2.0/24", "rpki": "unknown"}],
+            "warnings": ["outro aviso", toolkit.own_weak_warning("AS64496", rows[:2])]}}
+
+    def test_profile_validates(self):
+        self.assertEqual(self.profile({"192.0.2.0/24": " alugado "}).accepted_no_roa, {"192.0.2.0/24": "alugado"})
+        with self.assertRaises(toolkit.bgpgen.SpecError):
+            self.profile({"192.0.2.1/24": "x"})  # host bits
+        with self.assertRaises(toolkit.bgpgen.SpecError):
+            self.profile({"192.0.2.0/24": ""})  # motivo obrigatorio
+
+    def test_marks_accepted_and_rewrites_the_warning(self):
+        original = self.dashboard()
+        data = toolkit.apply_accepted_no_roa(original, self.profile({"192.0.2.0/24": "alugado da operadora"}))
+        info = data["info"]
+        self.assertEqual(info["weak_irr"], ["198.51.100.0/24"])
+        self.assertEqual(info["route_objects"][0]["accepted"], "alugado da operadora")
+        self.assertEqual(info["prefix_rows"][0]["accepted"], "alugado da operadora")
+        self.assertEqual(info["warnings"], ["outro aviso", toolkit.own_weak_warning("AS64496", info["route_objects"][1:2])])
+        self.assertEqual(info["accepted_no_roa"], [{"prefix": "192.0.2.0/24", "reason": "alugado da operadora"}])
+        self.assertNotIn("accepted", original["info"]["route_objects"][0])  # o cache fica intacto
+
+    def test_all_accepted_drops_the_warning(self):
+        info = toolkit.apply_accepted_no_roa(self.dashboard(), self.profile(
+            {"192.0.2.0/24": "alugado", "198.51.100.0/24": "alugado"}))["info"]
+        self.assertEqual((info["weak_irr"], info["warnings"]), ([], ["outro aviso"]))
+
+    def test_only_on_the_profiles_own_asn(self):
+        data = self.dashboard()
+        data["asn"] = "AS64500"
+        self.assertIs(toolkit.apply_accepted_no_roa(data, self.profile({"192.0.2.0/24": "alugado"})), data)
+        self.assertIs(toolkit.apply_accepted_no_roa(data, None), data)
 
 
 if __name__ == "__main__":

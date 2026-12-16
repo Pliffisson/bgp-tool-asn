@@ -1678,8 +1678,9 @@ class WebHandler(BaseHTTPRequestHandler):
                 self.send_json(200, {"available": False, "reason": "sem perfil do roteador; informe um ASN"})
                 return
             try:
-                self.send_json(200, cached_dashboard(asn, self.timeout_seconds, self.max_members,
-                                                     refresh=(query.get("refresh") or [""])[0] == "1"))
+                data = cached_dashboard(asn, self.timeout_seconds, self.max_members,
+                                        refresh=(query.get("refresh") or [""])[0] == "1")
+                self.send_json(200, apply_accepted_no_roa(data, self.profile))
             except ToolError as exc:
                 self.send_json(400, {"error": str(exc)})
         elif path == "/api/report.md":
@@ -2017,11 +2018,7 @@ def api_asn_info(payload: dict[str, Any], timeout: float, max_members: int) -> d
     weak_rows = [row for row in own_rows if row["weak"]]
     weak = {row["prefix"] for row in weak_rows}
     if weak_rows:
-        names = sorted({n for row in weak_rows for n in row["sources"]})
-        sample = ", ".join(row["prefix"] for row in weak_rows[:5]) + (
-            f" e mais {len(weak_rows) - 5}" if len(weak_rows) > 5 else "")
-        warnings.append(f"{len(weak_rows)} route object(s) de {asn} so em {'/'.join(names)} e sem ROA: {sample}. "
-                        "Essas fontes nao conferem o dono do bloco; crie a ROA no RPKI")
+        warnings.append(own_weak_warning(asn, weak_rows))
     prefix_rows = []
     for p in announced:
         # A visibilidade chega depois, por /api/asn/detail.
@@ -2062,6 +2059,38 @@ def api_asn_info(payload: dict[str, Any], timeout: float, max_members: int) -> d
         "max_list": ASN_INFO_MAX_LIST,
         "warnings": warnings,
     }
+
+
+def own_weak_warning(asn: str, rows: list[dict[str, Any]]) -> str:
+    names = sorted({n for row in rows for n in row["sources"]})
+    sample = ", ".join(row["prefix"] for row in rows[:5]) + (f" e mais {len(rows) - 5}" if len(rows) > 5 else "")
+    return (f"{len(rows)} route object(s) de {asn} so em {'/'.join(names)} e sem ROA: {sample}. "
+            "Essas fontes nao conferem o dono do bloco; crie a ROA no RPKI")
+
+
+def apply_accepted_no_roa(data: dict[str, Any], profile: "perfil.Profile | None") -> dict[str, Any]:
+    """No painel do proprio AS, marca os prefixos sem ROA aceitos no perfil e tira o alerta deles."""
+    accepted = profile.accepted_no_roa if profile is not None else {}
+    if not accepted or data.get("asn") != f"AS{profile.local_asn}" or not isinstance(data.get("info"), dict):
+        return data
+    data = json.loads(json.dumps(data))  # nao mexe no objeto que esta em cache
+    info = data["info"]
+    for row in info.get("route_objects") or []:
+        if row["prefix"] in accepted:
+            row["accepted"] = accepted[row["prefix"]]
+    for row in info.get("prefix_rows") or []:
+        if row["prefix"] in accepted:
+            row["accepted"] = accepted[row["prefix"]]
+    info["weak_irr"] = [p for p in info.get("weak_irr") or [] if p not in accepted]
+    old = own_weak_warning(info["asn"], [r for r in info.get("route_objects") or [] if r.get("weak")]) \
+        if any(r.get("weak") for r in info.get("route_objects") or []) else None
+    warnings = [w for w in info.get("warnings") or [] if w != old]
+    still = [r for r in info.get("route_objects") or [] if r.get("weak") and r["prefix"] not in accepted]
+    if old is not None and still:
+        warnings.append(own_weak_warning(info["asn"], still))
+    info["warnings"] = warnings
+    info["accepted_no_roa"] = [{"prefix": p, "reason": r} for p, r in sorted(accepted.items())]
+    return data
 
 
 def api_asn_detail(payload: dict[str, Any], timeout: float) -> dict[str, Any]:

@@ -19,6 +19,7 @@ aplicado a toda rota de cliente, e nao uma lista de clientes.
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import re
 from dataclasses import dataclass, field
@@ -69,6 +70,24 @@ def _int(value: object, key: str, low: int = 0, high: int = 4294967295) -> int:
     return number
 
 
+def _accepted(value: object) -> dict[str, str]:
+    """{"prefixo": "motivo"} -> prefixos normalizados; motivo obrigatorio para lembrar o porque."""
+    if not value:
+        return {}
+    if not isinstance(value, dict):
+        raise bgpgen.SpecError("Perfil: 'accepted_no_roa' deve ser {\"prefixo\": \"motivo\"}")
+    out: dict[str, str] = {}
+    for prefix, reason in value.items():
+        try:
+            net = ipaddress.ip_network(str(prefix).strip(), strict=True)
+        except ValueError as exc:
+            raise bgpgen.SpecError(f"Perfil: accepted_no_roa: prefixo invalido '{prefix}'") from exc
+        if not str(reason or "").strip():
+            raise bgpgen.SpecError(f"Perfil: accepted_no_roa: informe o motivo de {prefix}")
+        out[str(net)] = str(reason).strip()[:200]
+    return out
+
+
 @dataclass
 class Profile:
     name: str
@@ -99,6 +118,9 @@ class Profile:
     upstreams: dict[str, int]
     customers: dict[str, dict] = field(default_factory=dict)
     lengths: dict[int, tuple[int, int]] = field(default_factory=lambda: {4: (8, 24), 6: (16, 48)})
+    # Prefixos proprios sem ROA por motivo conhecido (ex.: bloco alugado cujo dono nao emite ROA):
+    # o painel deixa de alertar e mostra o motivo. Nao entra em nenhuma config gerada.
+    accepted_no_roa: dict[str, str] = field(default_factory=dict)
 
     # ---- carga ----
     @classmethod
@@ -150,6 +172,7 @@ class Profile:
                 for k, v in customers.items()
             },
             lengths=lengths,
+            accepted_no_roa=_accepted(data.get("accepted_no_roa")),
         )
         if profile.upstream_base == profile.customer_base:
             raise bgpgen.SpecError("Perfil: upstream_base e customer_base precisam ser diferentes")

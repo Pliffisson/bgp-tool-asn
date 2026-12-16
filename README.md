@@ -174,6 +174,8 @@ asn-toolkit gen-config AS64511 --vendor junos --type customer \
 
 **Perfil do roteador (Junos):** `--profile` (ou `ASN_TOOLKIT_PROFILE`) aponta para um JSON com os nomes de listas, communities e políticas que a caixa já usa. Com ele, upstreams e clientes novos encaixam no padrão existente: communities por operadora e por cliente, community genérica de clientes e terms inseridos antes do term final dos EXPORTs. Veja [examples/perfil-exemplo.json](examples/perfil-exemplo.json) e mantenha o seu perfil **fora do repositório**.
 
+`accepted_no_roa` (opcional) lista prefixos seus sem ROA por motivo conhecido, como um bloco alugado cujo dono não emite ROA: `{"prefixo": "motivo"}`. No painel do seu AS, esses prefixos aparecem como "sem ROA · aceito", com o motivo, e não geram alerta. Não entram em nenhuma config gerada.
+
 ---
 
 ## 📈 Monitoramento com Prometheus
