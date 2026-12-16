@@ -79,8 +79,17 @@ PAGE = r"""<!DOCTYPE html>
   input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent);
        box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
   .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-  .check { display: flex; gap: 8px; align-items: center; font-weight: 400; }
-  .check input { width: auto; }
+  .check { display: flex; gap: 10px; align-items: flex-start; font-weight: 500; margin-top: 14px; }
+  .check input { width: 16px; height: 16px; margin: 2px 0 0; flex: none; accent-color: var(--accent); }
+  .check .hint { display: block; font-size: 12px; font-weight: 400; margin-top: 1px; }
+  .group { margin-top: 18px; padding-top: 4px; border-top: 1px solid var(--line); }
+  .group:first-child { margin-top: 10px; border-top: 0; padding-top: 0; }
+  .group-title { margin: 12px 0 0; font-size: 12px; font-weight: 650; letter-spacing: .05em; text-transform: uppercase;
+                 color: var(--muted); }
+  .field-hint { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
+  .req { color: var(--err-ink); font-weight: 600; }
+  details.advanced { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); }
+  details.advanced summary { color: var(--ink); font-size: 13px; font-weight: 600; }
   button { margin-top: 16px; padding: 10px 16px; border: 0; border-radius: 8px; background: var(--accent);
            color: var(--accent-ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
            transition: filter .15s, background-color .15s; }
@@ -367,66 +376,101 @@ PAGE = r"""<!DOCTYPE html>
       <div class="card-head"><span class="step-num" aria-hidden="true">2</span>
         <div><h2>Sessão</h2><p>Seu roteador, IPs e filtros</p></div></div>
       <form id="gen-form" autocomplete="off">
-        <label for="vendor">Fabricante do seu roteador</label>
-        <select id="vendor" name="vendor"></select>
-        <div class="row">
-          <div>
-            <label for="local_asn">Seu ASN</label>
-            <input id="local_asn" name="local_asn" placeholder="AS64496" required>
+        <fieldset class="group">
+          <legend class="group-title">Seu roteador</legend>
+          <div class="row">
+            <div>
+              <label for="vendor">Fabricante</label>
+              <select id="vendor" name="vendor"></select>
+            </div>
+            <div>
+              <label for="local_asn">Seu ASN</label>
+              <input id="local_asn" name="local_asn" placeholder="AS64496" required>
+            </div>
           </div>
-          <div>
-            <label for="peer_name">Descrição</label>
-            <input id="peer_name" name="peer_name" maxlength="60">
+          <div id="profile-wrap" class="hidden">
+            <label class="check"><input type="checkbox" id="use_profile" checked>
+              <span><span id="profile-label">Usar perfil do roteador</span>
+                <span class="hint">Reaproveita listas, communities e políticas que já existem na caixa</span></span></label>
           </div>
-        </div>
-        <div class="row">
-          <div>
-            <label for="neighbor_v4">IP IPv4 do vizinho</label>
-            <input id="neighbor_v4" name="neighbor_v4" placeholder="198.51.100.1">
+          <div id="own-wrap">
+            <label for="own_prefixes">Seus blocos <span class="hint">(IPv4 e IPv6, um por linha)</span></label>
+            <textarea id="own_prefixes" name="own_prefixes" placeholder="203.0.113.0/24&#10;2001:db8::/32"></textarea>
           </div>
-          <div>
-            <label for="neighbor_v6">IP IPv6 do vizinho</label>
-            <input id="neighbor_v6" name="neighbor_v6" placeholder="2001:db8::1">
+        </fieldset>
+
+        <fieldset class="group">
+          <legend class="group-title">Vizinho</legend>
+          <div class="row">
+            <div>
+              <label for="short_name">Nome curto</label>
+              <input id="short_name" name="short_name" placeholder="CLIENTE" maxlength="24" pattern="[A-Za-z0-9][A-Za-z0-9_ -]*"
+                     aria-describedby="short-hint">
+            </div>
+            <div>
+              <label for="peer_name">Descrição</label>
+              <input id="peer_name" name="peer_name" maxlength="60">
+            </div>
           </div>
-        </div>
-        <label for="md5">Senha MD5 <span class="hint">(opcional; não fica salva)</span></label>
-        <input id="md5" name="md5" type="password" autocomplete="new-password">
-        <div id="export-wrap">
-          <label for="export_mode">O que anunciar para o cliente</label>
-          <select id="export_mode" name="export_mode"></select>
-        </div>
-        <label for="own_prefixes">Seus blocos <span class="hint">(IPv4 e IPv6, um por linha)</span></label>
-        <textarea id="own_prefixes" name="own_prefixes" placeholder="203.0.113.0/24&#10;2001:db8::/32"></textarea>
-        <div class="row">
-          <div>
-            <label for="max_prefix_v4">Max-prefix IPv4</label>
-            <input id="max_prefix_v4" name="max_prefix_v4" type="number" min="1">
+          <p class="field-hint" id="short-hint">Vira os nomes dos objetos: BGP-&lt;NOME&gt;-v4, EXPORT-&lt;NOME&gt;-V4.</p>
+          <div id="community-wrap" class="hidden">
+            <label for="community_id" id="community-label">Número da community do vizinho</label>
+            <input id="community_id" name="community_id" type="number" min="1">
           </div>
-          <div>
-            <label for="max_prefix_v6">Max-prefix IPv6</label>
-            <input id="max_prefix_v6" name="max_prefix_v6" type="number" min="1">
+          <div class="row">
+            <div>
+              <label for="neighbor_v4">IP IPv4 do vizinho</label>
+              <input id="neighbor_v4" name="neighbor_v4" placeholder="198.51.100.1" inputmode="decimal">
+            </div>
+            <div>
+              <label for="neighbor_v6">IP IPv6 do vizinho</label>
+              <input id="neighbor_v6" name="neighbor_v6" placeholder="2001:db8::1">
+            </div>
           </div>
-        </div>
-        <label class="check"><input type="checkbox" id="rpki" name="rpki" checked> Descartar rotas RPKI inválidas</label>
-        <label class="check hidden" id="default-wrap"><input type="checkbox" id="accept_default" name="accept_default"> Aceitar rota default do upstream</label>
-        <label for="short_name">Nome curto do vizinho <span class="hint">(vira BGP-&lt;NOME&gt;-v4, EXPORT-&lt;NOME&gt;-V4)</span></label>
-        <input id="short_name" name="short_name" placeholder="OPERADORA" maxlength="24" pattern="[A-Za-z0-9][A-Za-z0-9_ -]*">
-        <div id="profile-wrap" class="hidden">
-          <label class="check"><input type="checkbox" id="use_profile" checked> <span id="profile-label">Usar perfil do roteador</span></label>
-          <label for="community_id" id="community-label">Número da community do vizinho <span class="hint">(opcional; vazio = automático)</span></label>
-          <input id="community_id" name="community_id" type="number" min="1">
-        </div>
-        <div id="role-wrap">
-          <label for="role_policies">Junos: políticas BGPVx-&lt;TIPO&gt;-IMPORT/FINAL</label>
-          <select id="role_policies" name="role_policies">
-            <option value="auto">Automático (upstream usa as existentes)</option>
-            <option value="reuse">Usar as que já existem no roteador</option>
-            <option value="create">Criar</option>
-          </select>
-        </div>
-        <label for="name_prefix">Prefixo nos nomes <span class="hint">(opcional, ex.: LAB para testar)</span></label>
-        <input id="name_prefix" name="name_prefix" maxlength="16" pattern="[A-Za-z][A-Za-z0-9_]*">
-        <label class="check"><input type="checkbox" id="include_shared" name="include_shared" checked> Incluir objetos compartilhados (bogons, seus blocos) <span class="hint">— desmarque se já aplicou em outra sessão neste roteador</span></label>
+          <p class="field-hint">Informe pelo menos um. Cada família vira uma sessão.</p>
+          <label for="md5">Senha MD5 <span class="hint">(opcional; não fica salva)</span></label>
+          <input id="md5" name="md5" type="password" autocomplete="new-password">
+        </fieldset>
+
+        <fieldset class="group">
+          <legend class="group-title">Filtros e anúncio</legend>
+          <div id="export-wrap">
+            <label for="export_mode">O que anunciar para o cliente</label>
+            <select id="export_mode" name="export_mode"></select>
+          </div>
+          <div class="row">
+            <div>
+              <label for="max_prefix_v4">Max-prefix IPv4</label>
+              <input id="max_prefix_v4" name="max_prefix_v4" type="number" min="1">
+            </div>
+            <div>
+              <label for="max_prefix_v6">Max-prefix IPv6</label>
+              <input id="max_prefix_v6" name="max_prefix_v6" type="number" min="1">
+            </div>
+          </div>
+          <p class="field-hint" id="mp-hint">A sessão cai se o vizinho passar do limite; alerta em 90%.</p>
+          <label class="check"><input type="checkbox" id="rpki" name="rpki" checked>
+            <span>Descartar rotas RPKI inválidas <span class="hint">Recomendado (RFC 6811, MANRS)</span></span></label>
+          <label class="check hidden" id="default-wrap"><input type="checkbox" id="accept_default" name="accept_default">
+            <span>Aceitar rota default do upstream</span></label>
+        </fieldset>
+
+        <details class="advanced">
+          <summary>Opções avançadas</summary>
+          <div id="role-wrap">
+            <label for="role_policies">Junos: políticas BGPVx-&lt;TIPO&gt;-IMPORT/FINAL</label>
+            <select id="role_policies" name="role_policies">
+              <option value="auto">Automático (upstream usa as existentes)</option>
+              <option value="reuse">Usar as que já existem no roteador</option>
+              <option value="create">Criar</option>
+            </select>
+          </div>
+          <label for="name_prefix">Prefixo nos nomes <span class="hint">(opcional, ex.: LAB para testar)</span></label>
+          <input id="name_prefix" name="name_prefix" maxlength="16" pattern="[A-Za-z][A-Za-z0-9_]*">
+          <label class="check"><input type="checkbox" id="include_shared" name="include_shared" checked>
+            <span>Incluir objetos compartilhados (bogons, seus blocos)
+              <span class="hint">Desmarque se já aplicou em outra sessão neste roteador</span></span></label>
+        </details>
         <button type="submit" id="gen-btn" class="block">Gerar configuração</button>
       </form>
       <div id="gen-error" class="msg error hidden" role="alert"></div>
@@ -516,6 +560,16 @@ PAGE = r"""<!DOCTYPE html>
     }));
   }
   function sessionType() { return $("session_type").value; }
+  function suggestShortName(name) {
+    // "PROCURADORIA GERAL ... - MPAM" -> MPAM; cliente ja conhecido no perfil tem prioridade.
+    const up = name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
+    const words = up.match(/[A-Z0-9]+/g) || [];
+    const known = ((meta && meta.profile && meta.profile.customers) || []).find((c) => words.includes(c));
+    if (known) return known;
+    const tail = up.match(/\s[-–]\s*([A-Z0-9]{2,12})\s*$/);
+    if (tail) return tail[1];
+    return (words[0] || "").slice(0, 24);
+  }
 
   const ICON = (d) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + "</svg>";
   const TYPE_INFO = {
@@ -564,13 +618,20 @@ PAGE = r"""<!DOCTYPE html>
     const useProfile = junos && meta && meta.profile && $("use_profile").checked;
     show($("profile-wrap"), junos && !!(meta && meta.profile));
     show($("role-wrap"), junos && !useProfile);
+    show($("own-wrap"), !useProfile);  // com perfil, a lista dos seus blocos ja existe no roteador
+    show($("community-wrap"), !!useProfile);
     if (meta && meta.profile) {
       const vlan = meta.profile.customer_id === "vlan" && sessionType() === "customer";
-      $("community-label").textContent = vlan
-        ? "VLAN do cliente (vira a community " + meta.profile.customer_base + ":<VLAN>)"
-        : "Número da community do vizinho (opcional; vazio = automático)";
+      const label = $("community-label");
+      label.replaceChildren(vlan ? "VLAN do cliente " : "Número da community do vizinho ");
+      const hint = document.createElement("span");
+      hint.className = vlan ? "req" : "hint";
+      hint.textContent = vlan ? "* obrigatório — vira a community " + meta.profile.customer_base + ":<VLAN>"
+                              : "(opcional; vazio = automático)";
+      label.append(hint);
       $("community_id").required = vlan && useProfile;
       $("community_id").max = vlan ? 4094 : "";
+      $("community_id").placeholder = vlan ? "456" : "";
     }
   }
   function syncTypeFields() {
@@ -581,6 +642,11 @@ PAGE = r"""<!DOCTYPE html>
     if (lookup && lookup.suggested_max_prefix) {
       const s = lookup.suggested_max_prefix[t];
       $("max_prefix_v4").value = s.ipv4; $("max_prefix_v6").value = s.ipv6;
+      const irr = t === "customer" || t === "peer";
+      $("mp-hint").textContent = (irr
+        ? "Sugerido a partir de " + lookup.prefixes_v4.length + " IPv4 / " + lookup.prefixes_v6.length + " IPv6 no IRR, com folga. "
+        : "Sugerido para " + (t === "upstream" ? "upstream" : "IX / route server") + ". ")
+        + "A sessão cai se o vizinho passar do limite; alerta em 90%.";
     }
   }
 
@@ -592,6 +658,9 @@ PAGE = r"""<!DOCTYPE html>
     setStep(1);
     fillSelect($("vendor"), meta.vendors, d.vendor);
     fillSelect($("export_mode"), meta.export_modes, "full");
+    const EXPORT_LABELS = { full: "Full table (tabela completa)", default: "Só a rota default",
+                            partial: "Parcial: seus blocos + rotas de clientes" };
+    for (const opt of $("export_mode").options) if (EXPORT_LABELS[opt.value]) opt.textContent = EXPORT_LABELS[opt.value];
     $("local_asn").value = d.local_asn || "";
     if (meta.version) $("version").textContent = "v" + meta.version;
     if (meta.profile) {
@@ -631,7 +700,7 @@ PAGE = r"""<!DOCTYPE html>
         $("peer_name").dataset.auto = "1";
       }
       if (!$("short_name").value || $("short_name").dataset.auto === "1") {  // 1ª palavra do nome
-        $("short_name").value = ((lookup.name || "").toUpperCase().match(/[A-Z0-9]+/) || [""])[0].slice(0, 24);
+        $("short_name").value = suggestShortName(lookup.name || "");
         $("short_name").dataset.auto = "1";
       }
       syncTypeFields();
