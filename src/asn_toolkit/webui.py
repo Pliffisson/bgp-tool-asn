@@ -13,20 +13,28 @@ PAGE = r"""<!DOCTYPE html>
 <title>ASN Toolkit</title>
 <style>
   :root {
-    --bg: #f6f7f9; --panel: #ffffff; --ink: #1b1f24; --muted: #5b6573; --line: #dde1e6;
-    --accent: #1f5fbf; --accent-ink: #ffffff; --accent-soft: #e8effa; --line-strong: #c3cad3; --warn-bg: #fff6e0; --warn-ink: #7a5300; --warn-fill: #d99a00;
-    --err-bg: #fdecec; --err-ink: #9b1c1c; --ok: #1d7a46; --ok-bg: #e6f4ec; --code-bg: #0f1720; --code-ink: #e3e9f0;
-    --radius: 12px; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --bg: #fafafa; --panel: #ffffff; --card2: #f6f6f7; --ink: #111214; --muted: #5d5f66; --tx3: #8a8b91;
+    --line: #e7e7ea; --line-strong: #d4d4d8; --hv: rgba(0, 0, 0, .04); --grid: rgba(0, 0, 0, .06);
+    --accent: #6d5dfc; --accent-ink: #ffffff; --accent-soft: #efedff; --cyan: #22d3ee;
+    --warn-bg: #fff6e0; --warn-ink: #7a5300; --warn-fill: #d99a00;
+    --err-bg: #fdecef; --err-ink: #be123c; --ok: #15803d; --ok-bg: #e8f6ee; --good: #15a34a; --bad: #e11d48;
+    --code-bg: #0f1117; --code-ink: #e3e6ee;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .04), 0 6px 20px -8px rgba(0, 0, 0, .08);
+    --radius: 14px; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #11151a; --panel: #181d23; --ink: #e6e9ed; --muted: #9aa4b1; --line: #2a313a;
-      --accent: #5b9bff; --accent-ink: #0b0f14; --accent-soft: #1a2a44; --line-strong: #3b4552; --warn-bg: #3a2e12; --warn-ink: #f3d28b; --warn-fill: #e0b040;
-      --err-bg: #3d1717; --err-ink: #ffb4b4; --ok: #5fd08f; --ok-bg: #133222; --code-bg: #0b0f14; --code-ink: #dbe3ec;
+      --bg: #09090b; --panel: #111113; --card2: #16161a; --ink: #f2f2f4; --muted: #a1a1aa; --tx3: #71717a;
+      --line: #222226; --line-strong: #34343a; --hv: rgba(255, 255, 255, .04); --grid: rgba(255, 255, 255, .06);
+      --accent: #8b7dff; --accent-ink: #0b0b10; --accent-soft: #1d1a33;
+      --warn-bg: #33270f; --warn-ink: #f3d28b; --warn-fill: #e0b040;
+      --err-bg: #3a1219; --err-ink: #fda4af; --ok: #34d399; --ok-bg: #0f2a20; --good: #34d399; --bad: #fb7185;
+      --code-bg: #0b0b0f; --code-ink: #dbe0ea;
+      --shadow: 0 1px 0 rgba(255, 255, 255, .03) inset, 0 10px 30px -12px rgba(0, 0, 0, .6);
     }
   }
   * { box-sizing: border-box; }
-  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  body { margin: 0; font: 15px/1.5 Geist, Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
          background: var(--bg); color: var(--ink); }
   .app { display: grid; grid-template-columns: 232px minmax(0, 1fr); min-height: 100vh; }
   .sidebar { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 18px;
@@ -64,8 +72,8 @@ PAGE = r"""<!DOCTYPE html>
     .page { padding: 16px; }
     .gen-grid { grid-template-columns: 1fr; }
   }
-  section { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px;
-            box-shadow: 0 1px 2px rgba(16, 24, 40, .04); }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 20px;
+            box-shadow: var(--shadow); }
   h2 { margin: 0 0 12px; font-size: 15px; font-weight: 650; color: var(--ink); }
   label, legend { display: block; font-size: 13px; font-weight: 600; margin: 14px 0 6px; padding: 0; }
   label .hint { font-weight: 400; color: var(--muted); }
@@ -132,13 +140,6 @@ PAGE = r"""<!DOCTYPE html>
   code, .mono { font-family: var(--mono); font-size: 13px; }
   pre.cmd { margin: 8px 0 0; padding: 10px 12px; border-radius: 6px; background: var(--code-bg); color: var(--code-ink);
             font: 13px/1.45 var(--mono); overflow-x: auto; }
-  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin-bottom: 16px; }
-  .kpi { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
-  .kpi-label { color: var(--muted); font-size: 13px; }
-  .kpi-value { margin: 4px 0 8px; font-size: 26px; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.2; }
-  .kpi-value small { color: var(--muted); font-size: 15px; font-weight: 500; }
-  .ov-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
-  @media (max-width: 1100px) { .ov-grid { grid-template-columns: 1fr; } }
   .section-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
                   margin-bottom: 12px; }
   .section-head h2 { margin: 0; }
@@ -164,12 +165,6 @@ PAGE = r"""<!DOCTYPE html>
   .b-warn { background: var(--warn-bg); color: var(--warn-ink); }
   .b-crit { background: var(--err-bg); color: var(--err-ink); }
   .b-neutral { background: var(--bg); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); }
-  ul.sources { list-style: none; margin: 0; padding: 0; }
-  ul.sources li { display: grid; grid-template-columns: 1fr auto auto; gap: 4px 10px; align-items: center;
-                  padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }
-  ul.sources li:first-child { border-top: 0; }
-  ul.sources .time { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-  ul.sources .detail { grid-column: 1 / -1; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
   .no-rows { color: var(--muted); padding: 20px 18px; text-align: center; }
   .card-head { display: flex; align-items: center; gap: 12px; margin-bottom: 4px; }
   .card-head h2 { margin: 0; }
@@ -303,6 +298,208 @@ PAGE = r"""<!DOCTYPE html>
   .note { margin: 0 0 18px; padding: 10px 12px; border-radius: 8px; background: var(--bg); color: var(--muted);
           font-size: 12.5px; }
   .b-accent { background: var(--accent-soft); color: var(--accent); }
+  /* ---- Visão geral (painel do ASN) ---- */
+  @keyframes d-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  @keyframes d-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+  @keyframes d-ping { 0% { transform: scale(1); opacity: .7; } 100% { transform: scale(2.6); opacity: 0; } }
+  @keyframes d-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; } }
+  .dash-top { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 18px; }
+  .avatar { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%;
+            color: #fff; font-size: 17px; font-weight: 650;
+            background: conic-gradient(from 200deg, var(--accent), var(--cyan), var(--accent));
+            box-shadow: 0 0 0 2px var(--panel), 0 0 0 3.5px var(--accent-soft); }
+  .dash-id { margin-right: auto; min-width: 0; line-height: 1.3; }
+  .dash-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .dash-name h1 { margin: 0; overflow: hidden; font-size: 18px; font-weight: 650; letter-spacing: -.01em;
+                  text-overflow: ellipsis; white-space: nowrap; }
+  .pill { flex: none; padding: 1px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent);
+          font: 650 11px var(--mono); }
+  .dash-sub { color: var(--tx3); font-size: 12.5px; }
+  .dash-tools { display: flex; align-items: center; gap: 8px; }
+  .range { display: inline-flex; padding: 2px; border: 1px solid var(--line); border-radius: 10px; background: var(--card2); }
+  .range button { margin: 0; height: 28px; padding: 0 12px; border-radius: 8px; background: transparent; color: var(--tx3);
+                  font: 500 11.5px var(--mono); }
+  .range button:hover:not(:disabled) { color: var(--ink); filter: none; }
+  .range button[aria-pressed="true"] { background: var(--panel); color: var(--ink);
+                                       box-shadow: 0 1px 2px rgba(0, 0, 0, .12), 0 0 0 1px var(--line); }
+  .range.sm button { height: 24px; padding: 0 9px; font-size: 11px; }
+  .range button span { margin-left: 5px; opacity: .7; }
+  .icon-btn { display: grid; place-items: center; width: 34px; height: 34px; margin: 0; padding: 0; border: 1px solid var(--line);
+              border-radius: 10px; background: var(--panel); color: var(--muted); }
+  .icon-btn svg { width: 15px; height: 15px; }
+  .icon-btn:disabled svg { animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .d-grid { display: grid; gap: 16px; }
+  .d-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+  @media (max-width: 1100px) { .d-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .d-kpi.wide { grid-column: span 2; } }
+  .d-kpi { position: relative; display: block; min-width: 0; margin: 0; padding: 16px; overflow: hidden;
+           border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--ink);
+           font-size: 14px; font-weight: 400; text-align: left; box-shadow: var(--shadow);
+           transition: transform .15s, border-color .15s, box-shadow .15s; animation: d-in .4s cubic-bezier(.2, .8, .2, 1) both; }
+  button.d-kpi:hover:not(:disabled) { transform: translateY(-1px); filter: none; }
+  button.d-kpi:disabled { cursor: default; opacity: 1; }
+  .d-kpi[aria-pressed="true"] { border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+                                box-shadow: 0 0 0 3px var(--accent-soft), var(--shadow); }
+  .d-kpi .lbl { display: flex; justify-content: space-between; align-items: center; color: var(--muted);
+                font-size: 12px; font-weight: 500; }
+  .d-kpi .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+  .d-kpi .val { position: relative; display: block; margin-top: 4px; font-size: 26px; font-weight: 650;
+                letter-spacing: -.03em; line-height: 1.2; font-variant-numeric: tabular-nums; }
+  .d-kpi .spark { position: absolute; right: 0; bottom: 0; opacity: .7; pointer-events: none; transition: opacity .15s; }
+  .d-kpi:hover .spark { opacity: 1; }
+  @media (max-width: 640px) { .d-kpi .spark { display: none; } }
+  .delta { position: relative; display: flex; align-items: center; gap: 4px; margin-top: 4px; color: var(--muted);
+           font-size: 11.5px; font-weight: 550; }
+  .delta svg { flex: none; }
+  .delta i { color: var(--tx3); font-style: normal; font-weight: 400; }
+  .delta.good { color: var(--good); } .delta.warn { color: var(--warn-ink); }
+  .ring-row { display: flex; justify-content: space-between; align-items: flex-end; gap: 8px; }
+  .panel { min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: var(--panel);
+           box-shadow: var(--shadow); }
+  .panel-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 16px 20px 8px; }
+  .panel-head .t { margin-right: auto; min-width: 0; }
+  .panel-head h2 { margin: 0; font-size: 13px; font-weight: 650; }
+  .panel-head p { margin: 0; color: var(--tx3); font-size: 11.5px; }
+  .panel-pad { padding: 0 20px 20px; }
+  .d-row2 { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }
+  .d-row3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start; }
+  @media (max-width: 1200px) { .d-row2 { grid-template-columns: 1fr; } }
+  @media (max-width: 1100px) { .d-row3 { grid-template-columns: 1fr; } }
+  label.sw { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--muted); font-size: 12px; font-weight: 500;
+             cursor: pointer; }
+  .switch { position: relative; flex: none; width: 30px; height: 18px; margin: 0; padding: 0; border-radius: 999px;
+            background: var(--line-strong); }
+  .switch[aria-checked="true"] { background: var(--accent); }
+  .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%;
+                   background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .25); transition: left .15s; }
+  .switch[aria-checked="true"]::after { left: 14px; }
+  .switch:disabled { opacity: .4; cursor: not-allowed; }
+  .chart { position: relative; min-height: 268px; padding: 0 4px 8px; }
+  .chart svg { display: block; touch-action: none; user-select: none; }
+  .chart .tick { fill: var(--tx3); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+  .chart .draw { animation: d-draw .9s cubic-bezier(.3, .7, .2, 1) both; }
+  .chart .fade { animation: d-in .5s both; }
+  .chart .pingc { transform-box: fill-box; transform-origin: center; animation: d-ping 1.6s cubic-bezier(0, 0, .2, 1) infinite; }
+  .tip { position: absolute; top: 12px; width: 200px; padding: 10px; border: 1px solid var(--line-strong); border-radius: 10px;
+         background: var(--panel); font-size: 12px; box-shadow: 0 12px 30px -10px rgba(0, 0, 0, .35); pointer-events: none; }
+  .tip .when { color: var(--tx3); font-size: 11px; }
+  .tip .r { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 3px; }
+  .tip .r b { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .tip .r.prev { color: var(--muted); }
+  .tip .r span { display: inline-flex; align-items: center; gap: 6px; }
+  .tip .ev { display: flex; align-items: center; gap: 6px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line);
+             font-size: 11px; }
+  .sw-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+  .sw-line { flex: none; width: 8px; height: 2px; background: var(--tx3); }
+  .ping { position: relative; flex: none; width: 8px; height: 8px; }
+  .ping::before, .ping::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--c, var(--tx3)); }
+  .ping.on::before { animation: d-ping 1.6s cubic-bezier(0, 0, .2, 1) infinite; }
+  .live-pill { display: flex; align-items: center; gap: 8px; padding: 4px 10px; border: 1px solid var(--line);
+               border-radius: 999px; font-size: 12px; }
+  .live-pill b { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .live-pill span:last-child { color: var(--tx3); }
+  .feed { list-style: none; margin: 0; padding: 0 12px 4px; }
+  .feed li { display: flex; align-items: center; gap: 12px; padding: 8px; border-radius: 10px; animation: d-in .35s both; }
+  .feed .ic { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px;
+              background: var(--hv); }
+  .feed .main { flex: 1; min-width: 0; line-height: 1.3; }
+  .feed .main b { display: block; font-size: 12.5px; font-weight: 550; }
+  .feed .main span { display: block; overflow: hidden; color: var(--tx3); font-size: 11.5px; text-overflow: ellipsis;
+                     white-space: nowrap; }
+  .feed .st { flex: none; font: 600 11px var(--mono); }
+  .feed .st.ok { color: var(--good); } .feed .st.bad { color: var(--bad); }
+  .feed-empty { padding: 8px 20px 4px; color: var(--tx3); font-size: 12.5px; }
+  .feed-foot { padding: 8px 20px 18px; }
+  .feed-foot button { width: 100%; margin: 0; }
+  .funnel { display: flex; flex-direction: column; gap: 12px; padding: 4px 20px 20px; }
+  .fn-l { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 6px; font-size: 12px; }
+  .fn-l span { color: var(--muted); }
+  .fn-l b { font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .fn-l small { margin-left: 8px; color: var(--tx3); font-size: 10.5px; font-weight: 500; }
+  .fn-bar { height: 22px; overflow: hidden; border-radius: 6px; background: var(--hv); }
+  .fn-bar i { display: block; height: 100%; border-radius: 6px; transform-origin: 0 50%;
+              animation: d-grow .7s cubic-bezier(.2, .8, .2, 1) both; }
+  .donut-wrap { display: flex; align-items: center; gap: 16px; padding: 4px 20px 20px; }
+  .donut { position: relative; flex: none; width: 120px; height: 120px; }
+  .donut circle { transition: stroke-width .15s, opacity .15s; }
+  .donut-c { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; line-height: 1.2;
+             pointer-events: none; }
+  .donut-c b { display: block; font: 650 15px var(--mono); }
+  .donut-c span { display: block; max-width: 74px; overflow: hidden; color: var(--tx3); font-size: 10px; text-overflow: ellipsis;
+                  white-space: nowrap; }
+  .legend2 { display: flex; flex: 1; flex-direction: column; gap: 4px; min-width: 0; }
+  .legend2 button { display: flex; align-items: center; gap: 8px; width: 100%; margin: 0; padding: 2px 4px; border-radius: 6px;
+                    background: transparent; color: var(--ink); font-size: 12px; font-weight: 400; text-align: left; }
+  .legend2 button:hover:not(:disabled), .legend2 button.on { background: var(--hv); filter: none; }
+  .legend2 button:disabled { cursor: default; opacity: 1; }
+  .legend2 .sq { flex: none; width: 8px; height: 8px; border-radius: 3px; }
+  .legend2 .nm { flex: 1; min-width: 0; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+  .legend2 .ty { flex: none; color: var(--tx3); font-size: 10.5px; }
+  .legend2 .pc { flex: none; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .heat { padding: 4px 20px 20px; }
+  .heat-grid { display: flex; gap: 3px; }
+  .heat-col { display: flex; flex: 1; flex-direction: column; gap: 3px; }
+  .heat-col i { display: block; width: 100%; aspect-ratio: 1; border-radius: 3px; background: var(--hv); transition: transform .12s; }
+  .heat-col i.none { background: transparent; }
+  .heat-col i:hover:not(.none) { transform: scale(1.25); }
+  .heat-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 12px;
+               color: var(--tx3); font-size: 11.5px; }
+  .heat-foot b { color: var(--ink); font-family: var(--mono); }
+  .heat-scale { display: flex; align-items: center; gap: 4px; }
+  .heat-scale i { width: 10px; height: 10px; border-radius: 2px; }
+  .mini3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 16px; }
+  .mini { min-width: 0; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card2); }
+  .mini .k { color: var(--tx3); font-size: 10px; letter-spacing: .06em; text-transform: uppercase; }
+  .mini .v { margin-top: 2px; overflow: hidden; font: 650 14px var(--mono); text-overflow: ellipsis; white-space: nowrap; }
+  .mini .s { overflow: hidden; color: var(--tx3); font-size: 10.5px; text-overflow: ellipsis; white-space: nowrap; }
+  .d-scroll { overflow-x: auto; }
+  .d-table { min-width: 560px; font-size: 12.5px; }
+  .d-table th { padding: 8px; border-bottom: 0; color: var(--tx3); font-size: 11px; font-weight: 500; letter-spacing: .06em;
+                text-transform: uppercase; }
+  .d-table th button { display: inline-flex; gap: 4px; margin: 0; padding: 0; background: none; color: inherit; font: inherit;
+                       letter-spacing: inherit; text-transform: inherit; }
+  .d-table th button:hover { color: var(--ink); filter: none; }
+  .d-table th button.on { color: var(--ink); }
+  .d-table td { padding: 10px 8px; vertical-align: middle; }
+  .d-table th:first-child, .d-table td:first-child { padding-left: 20px; }
+  .d-table th:last-child, .d-table td:last-child { padding-right: 20px; }
+  .d-table tbody tr { transition: background-color .15s; }
+  .d-table tbody tr:hover { background: var(--hv); }
+  .d-table .srcs { color: var(--tx3); font-size: 11px; }
+  .prof { position: relative; overflow: hidden; padding: 20px; border: 1px solid var(--line); border-radius: 16px;
+          background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 20%, var(--panel)), var(--panel) 60%);
+          box-shadow: var(--shadow); }
+  .prof::before { content: ""; position: absolute; top: -40px; right: -40px; width: 160px; height: 160px; border-radius: 50%;
+                  background: radial-gradient(closest-side, color-mix(in srgb, var(--accent) 35%, transparent), transparent);
+                  pointer-events: none; }
+  .prof > * { position: relative; }
+  .prof-head { display: flex; justify-content: space-between; align-items: center; font-size: 13px; font-weight: 650; }
+  .prof .badge2 { padding: 2px 8px; border-radius: 999px; background: var(--hv); color: var(--muted); font-size: 10.5px; font-weight: 650; }
+  .prof .badge2.on { background: var(--ok-bg); color: var(--good); }
+  .prof .big { margin-top: 12px; font-size: 30px; font-weight: 650; letter-spacing: -.03em; line-height: 1.15; }
+  .prof .k { margin-top: 14px; color: var(--tx3); font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; }
+  .prof .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .prof .chips span { padding: 2px 8px; border-radius: 999px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line);
+                      font: 500 11.5px var(--mono); }
+  .prof p { margin: 8px 0 0; color: var(--muted); font-size: 12.5px; }
+  .prof .go { width: 100%; height: 40px; margin-top: 16px; padding: 0; border-radius: 10px; }
+  .prof .more { display: block; margin-top: 10px; color: var(--accent); font-size: 12.5px; font-weight: 600; text-align: center;
+                text-decoration: none; }
+  .prof .more:hover { text-decoration: underline; }
+  .net { list-style: none; margin: 6px 0 0; padding: 0; }
+  .net li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 12px; }
+  .net li:first-child { border-top: 0; }
+  .net .nm { flex: 1; min-width: 0; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+  .net b { flex: none; font-family: var(--mono); font-weight: 600; }
+  .loading { display: flex; align-items: center; gap: 14px; padding: 22px; }
+  .loading b { display: block; font-size: 14px; }
+  .loading p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+  .loading .ping { --c: var(--accent); }
+  .skel { position: relative; overflow: hidden; border-radius: 14px; background: var(--hv); }
+  .ov-audit .table-wrap { margin: 0; }
+  .ov-audit .msg { margin: 0 20px 12px; }
+  a.btn.sm { padding: 5px 12px; font-size: 12.5px; }
 </style>
 </head>
 <body>
@@ -317,6 +514,9 @@ PAGE = r"""<!DOCTYPE html>
     <a class="nav-link" href="#/" data-view="overview">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
       Visão geral</a>
+    <a class="nav-link" href="#/asn" data-view="asn">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      Consultar ASN</a>
   </nav>
   <nav class="nav-group" aria-label="Operação">
     <p class="nav-label">Operação</p>
@@ -329,23 +529,104 @@ PAGE = r"""<!DOCTYPE html>
 
 <main>
 <div class="page" id="view-overview">
-  <div class="page-head">
-    <div><h1>Visão geral</h1><p id="ov-meta" class="hidden"></p></div>
-    <div class="actions">
-      <button type="button" class="secondary hidden" id="ov-reload">Recarregar</button>
-      <a class="btn hidden" id="ov-report" href="/api/report.md" download>Baixar relatório .md</a>
+  <div class="dash-top">
+    <span class="avatar" id="d-avatar" aria-hidden="true">·</span>
+    <div class="dash-id">
+      <div class="dash-name"><h1 id="d-name">Visão geral</h1><span class="pill hidden" id="d-asn"></span></div>
+      <div class="dash-sub" id="d-sub">Carregando…</div>
+    </div>
+    <div class="dash-tools">
+      <div class="range" role="group" aria-label="Período" id="d-range"></div>
+      <button type="button" class="icon-btn" id="d-reload" title="Buscar de novo (ignora o cache de 10 min)" aria-label="Buscar de novo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 4v5h-5"/></svg></button>
     </div>
   </div>
-  <div id="ov-error" class="msg error hidden" role="alert"></div>
-  <div id="ov-stale" class="msg warn hidden"></div>
+  <div id="d-error" class="msg error hidden" role="alert"></div>
+  <form id="d-form" class="panel hidden" autocomplete="off">
+    <div class="panel-head"><div class="t"><h2>Qual ASN acompanhar?</h2>
+      <p>Sem perfil do roteador (--profile) o painel não sabe qual é o seu AS. Fica guardado neste navegador.</p></div></div>
+    <div class="panel-pad"><div class="search-row" style="margin-top:0">
+      <input id="d-asn-q" placeholder="AS64500" aria-label="ASN do painel" required>
+      <button type="submit">Abrir painel</button></div></div>
+  </form>
+  <div id="d-loading" class="panel loading hidden" role="status">
+    <span class="ping on" aria-hidden="true"></span>
+    <div><b id="d-loading-title">Montando o painel…</b><p>RIPEstat (12 meses de atividade e contagem de prefixos), IRR, PeeringDB e RDAP. Leva uns 10 s na primeira vez; depois fica 10 min em cache.</p></div>
+  </div>
+  <div id="d-warn" class="msg warn hidden" style="margin:0 0 16px"><ul class="warnings"></ul></div>
 
+  <div class="d-grid hidden" id="d-body">
+    <div class="d-kpis" id="d-kpis"></div>
+
+    <div class="d-row2">
+      <div class="panel">
+        <div class="panel-head">
+          <div class="t"><h2 id="d-chart-title"></h2><p id="d-chart-sub"></p></div>
+          <label class="sw"><button type="button" class="switch" role="switch" aria-checked="true" id="d-compare"></button>Período anterior</label>
+        </div>
+        <div class="chart" id="d-chart"></div>
+      </div>
+      <div class="panel" aria-live="polite">
+        <div class="panel-head">
+          <div class="t"><h2>Fontes externas</h2><p id="src-hint">Teste ao vivo das fontes que o painel usa</p></div>
+          <span class="live-pill"><span class="ping" id="src-ping" aria-hidden="true"></span><b id="src-count">–</b><span>no ar</span></span>
+        </div>
+        <ul class="feed" id="src-list"></ul>
+        <div class="feed-foot"><button type="button" class="secondary" id="src-btn">Testar fontes</button></div>
+      </div>
+    </div>
+
+    <div class="d-row3">
+      <div class="panel">
+        <div class="panel-head"><div class="t"><h2>Cobertura dos prefixos</h2><p>Do anúncio à visibilidade global</p></div></div>
+        <div class="funnel" id="d-funnel"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><div class="t"><h2>Vizinhos BGP</h2><p>Peso de cada vizinho no RIS · clique para abrir o AS</p></div></div>
+        <div id="d-donut"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><div class="t"><h2>Atividade BGP</h2><p>Anúncios vistos pelo RIS por dia · 26 semanas</p></div></div>
+        <div class="heat" id="d-heat"></div>
+      </div>
+    </div>
+
+    <div class="d-row2">
+      <div class="panel">
+        <div class="panel-head">
+          <div class="t"><h2>Prefixos anunciados</h2><p>RPKI, IRR e visibilidade de cada bloco · clique no título para ordenar</p></div>
+          <div class="range sm" role="group" aria-label="Família" id="d-fam"></div>
+        </div>
+        <div class="d-scroll"><table class="d-table"><thead><tr id="d-thead"></tr></thead><tbody id="d-rows"></tbody></table></div>
+      </div>
+      <div class="prof" id="d-profile"></div>
+    </div>
+  </div>
+
+  <div id="ov-error" class="msg error hidden" role="alert"></div>
+  <div class="panel ov-audit hidden" id="ov-body" style="margin-top:16px">
+    <div class="panel-head">
+      <div class="t"><h2>Auditoria dos meus blocos</h2><p id="ov-meta"></p></div>
+      <div class="segmented" role="group" aria-label="Filtrar por status" id="ov-filter"></div>
+      <a class="btn sm" id="ov-report" href="/api/report.md" download>Relatório .md</a>
+    </div>
+    <div id="ov-stale" class="msg warn hidden"></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">Prefixo</th><th scope="col">Origem</th><th scope="col">RPKI</th>
+          <th scope="col">IRR</th><th scope="col">Upstreams</th><th scope="col">Status</th></tr></thead>
+        <tbody id="ov-rows"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div class="page hidden" id="view-asn">
+  <div class="page-head">
+    <div><h1>Consultar ASN</h1><p>A página completa de qualquer AS: IRR, anúncios, vizinhos, PeeringDB e RDAP</p></div>
+  </div>
   <div class="stack">
   <section>
-    <div class="card-head">
-      <span class="step-num" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
-      <div><h2>Consultar ASN</h2><p>IRR, prefixos anunciados, PeeringDB e RDAP de qualquer cliente ou operadora</p></div>
-    </div>
-    <form id="asn-form" class="search-row" autocomplete="off" role="search">
+    <form id="asn-form" class="search-row" style="margin-top:0" autocomplete="off" role="search">
       <input id="asn-q" placeholder="AS64500" aria-label="ASN para consultar" required inputmode="text">
       <button type="submit" id="asn-btn">Consultar</button>
     </form>
@@ -376,43 +657,6 @@ PAGE = r"""<!DOCTYPE html>
     </div>
   </section>
 
-  <div id="ov-body" class="hidden">
-    <div class="kpis">
-      <div class="kpi"><div class="kpi-label">Prefixos monitorados</div>
-        <div class="kpi-value" id="k-total">0</div><div id="k-total-sub"></div></div>
-      <div class="kpi"><div class="kpi-label">RPKI válido</div>
-        <div class="kpi-value" id="k-rpki">0</div><div id="k-rpki-sub"></div></div>
-      <div class="kpi"><div class="kpi-label">Objeto route no IRR</div>
-        <div class="kpi-value" id="k-irr">0</div><div id="k-irr-sub"></div></div>
-      <div class="kpi"><div class="kpi-label">Upstreams vistos</div>
-        <div class="kpi-value" id="k-up">0</div><div id="k-up-sub"></div></div>
-    </div>
-
-    <div class="ov-grid">
-      <section>
-        <div class="section-head">
-          <h2>Auditoria dos meus blocos</h2>
-          <div class="segmented" role="group" aria-label="Filtrar por status" id="ov-filter"></div>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th scope="col">Prefixo</th><th scope="col">Origem</th><th scope="col">RPKI</th>
-              <th scope="col">IRR</th><th scope="col">Upstreams</th><th scope="col">Status</th></tr></thead>
-            <tbody id="ov-rows"></tbody>
-          </table>
-        </div>
-      </section>
-
-      <section aria-live="polite">
-        <div class="section-head">
-          <h2>Saúde das fontes</h2>
-        </div>
-        <p class="muted" id="src-hint">Testa RIPEstat, PeeringDB, RDAP, IX.br e IRR agora. Leva alguns segundos.</p>
-        <ul class="sources" id="src-list"></ul>
-        <button type="button" class="secondary" id="src-btn" style="margin-top:12px">Testar fontes</button>
-      </section>
-    </div>
-  </div>
   </div>
 </div>
 
@@ -792,6 +1036,7 @@ PAGE = r"""<!DOCTYPE html>
     for (const opt of $("export_mode").options) if (EXPORT_LABELS[opt.value]) opt.textContent = EXPORT_LABELS[opt.value];
     $("local_asn").value = d.local_asn || "";
     if (meta.version) $("version").textContent = "v" + meta.version;
+    if (dash) renderProfile();
     if (meta.profile) {
       $("brand-sub").textContent = meta.profile.name + " · AS" + meta.profile.local_asn;
       $("profile-label").textContent = "Usar perfil " + meta.profile.name + " (AS" + meta.profile.local_asn + ")";
@@ -946,11 +1191,6 @@ PAGE = r"""<!DOCTYPE html>
   }
   function badge(pair) { return el("span", "badge b-" + pair[1], pair[0]); }
   function rpkiBadge(s) { return badge(RPKI[s] || (s.startsWith("invalid") ? ["inválido", "crit"] : [s, "neutral"])); }
-  function kpi(id, value, total, sub) {
-    const v = $(id); v.replaceChildren(nf(value));
-    if (total !== null) v.append(" ", el("small", null, "/ " + nf(total)));
-    $(id + "-sub").replaceChildren(sub);
-  }
   function ago(date) {
     const mins = Math.round((Date.now() - date.getTime()) / 60000);
     const rtf = new Intl.RelativeTimeFormat("pt-BR", { numeric: "auto" });
@@ -959,55 +1199,28 @@ PAGE = r"""<!DOCTYPE html>
     return rtf.format(-Math.round(mins / 1440), "day");
   }
 
+  // ---- Auditoria (snapshot do check-meus-blocos), no fim da Visão geral ----
   async function loadOverview() {
-    const btn = $("ov-reload");
-    btn.disabled = true;
     error($("ov-error"), "");
     try {
       overview = await api("/api/overview");
       renderOverview();
     } catch (e) {
       error($("ov-error"), "Não foi possível ler o snapshot: " + e.message);
-    } finally {
-      btn.disabled = false;
     }
   }
 
   function renderOverview() {
     const o = overview;
-    // Sem snapshot a Visão geral mostra só a consulta de ASN.
-    for (const id of ["ov-body", "ov-report", "ov-reload", "ov-meta"]) show($(id), o.available);
-    if (!o.available) {
-      show($("ov-stale"), false);
-      return;
-    }
+    show($("ov-body"), !!o.available);  // sem snapshot a auditoria simplesmente não aparece
+    if (!o.available) return;
     const when = o.generated_at ? new Date(o.generated_at) : null;
     const valid = when && !isNaN(when);
     $("ov-meta").textContent = (valid ? "Último check " + ago(when) + " (" + when.toLocaleString("pt-BR") + ")" : "Último check")
-      + (o.config ? " · " + o.config : "");
+      + " · " + nf(o.ipv4) + " IPv4 · " + nf(o.ipv6) + " IPv6" + (o.config ? " · " + o.config : "");
     const stale = valid && Date.now() - when.getTime() > 24 * 3600 * 1000;
     show($("ov-stale"), stale);
     if (stale) $("ov-stale").textContent = "Este check tem mais de 24 h. Rode o check-meus-blocos de novo (ou agende no cron) para ver o estado atual.";
-
-    const rows = o.results, checked = rows.filter((r) => r.severity !== "error");
-    const total = rows.length;
-    const count = (f) => checked.filter(f).length;
-    const sub = (cls, text) => badge([text, cls]);
-
-    kpi("k-total", total, null, el("span", "muted", nf(o.ipv4) + " IPv4 · " + nf(o.ipv6) + " IPv6"
-      + (total - checked.length ? " · " + nf(total - checked.length) + " com erro" : "")));
-    const invalid = count((r) => r.rpki.startsWith("invalid"));
-    kpi("k-rpki", count((r) => r.rpki === "valid"), total,
-        invalid ? sub("crit", nf(invalid) + (invalid > 1 ? " inválidos" : " inválido")) : sub("ok", "nenhum inválido"));
-    const irrChecked = count((r) => r.irr !== "skipped");
-    const irrMissing = count((r) => r.irr === "not_found");
-    kpi("k-irr", count((r) => r.irr === "found"), total,
-        !irrChecked ? sub("neutral", "não checado (--no-irr)")
-        : irrMissing ? sub("warn", nf(irrMissing) + " sem objeto") : sub("ok", "todos com objeto"));
-    const upAlerts = count((r) => r.upstream_alert);
-    kpi("k-up", o.upstreams.length, null,
-        upAlerts ? sub("warn", nf(upAlerts) + (upAlerts > 1 ? " prefixos" : " prefixo") + " com alerta")
-                 : sub("ok", "sem alertas de upstream"));
     renderFilter();
     renderRows();
   }
@@ -1061,25 +1274,651 @@ PAGE = r"""<!DOCTYPE html>
     }));
   }
 
-  $("ov-reload").addEventListener("click", loadOverview);
-
-  $("src-btn").addEventListener("click", async () => {
+  // ---- Fontes externas (o "ao vivo" do painel) ----
+  async function testSources() {
     const btn = $("src-btn");
     btn.disabled = true; btn.textContent = "Testando…";
+    $("src-ping").classList.remove("on");
     try {
       const r = await api("/api/doctor", {});
-      $("src-hint").textContent = "Testado às " + new Date().toLocaleTimeString("pt-BR") + ".";
-      $("src-list").replaceChildren(...r.checks.map((c) => {
-        const li = el("li");
-        li.append(el("span", null, c.name), badge(c.ok ? ["OK", "ok"] : ["falha", "crit"]), el("span", "time", c.time));
-        if (!c.ok && c.detail) li.append(el("span", "detail", c.detail));
+      const up = r.checks.filter((c) => c.ok).length;
+      $("src-count").textContent = up + "/" + r.checks.length;
+      $("src-ping").style.setProperty("--c", up === r.checks.length ? "var(--good)" : up ? "var(--warn-fill)" : "var(--bad)");
+      $("src-ping").classList.add("on");
+      $("src-hint").textContent = "Testado às " + new Date().toLocaleTimeString("pt-BR");
+      $("src-list").replaceChildren(...r.checks.map((c, i) => {
+        const li = el("li"), ic = el("span", "ic"), dot = el("span", "ping" + (c.ok ? " on" : ""));
+        dot.style.setProperty("--c", c.ok ? "var(--good)" : "var(--bad)");
+        ic.append(dot);
+        const main = el("div", "main");
+        main.append(el("b", null, c.name), el("span", null, c.ok ? "respondeu em " + c.time : (c.detail || "sem resposta")));
+        if (!c.ok && c.detail) main.title = c.detail;
+        li.style.animationDelay = (i * 50) + "ms";
+        li.append(ic, main, el("span", "st " + (c.ok ? "ok" : "bad"), c.ok ? "OK" : "falha"));
         return li;
       }));
     } catch (e) {
       $("src-hint").textContent = "Falha ao testar: " + e.message;
     } finally {
-      btn.disabled = false; btn.textContent = "Testar fontes";
+      btn.disabled = false; btn.textContent = "Testar de novo";
     }
+  }
+  $("src-btn").addEventListener("click", testSources);
+
+  // ---- Visão geral: painel do ASN do perfil (RIPEstat, IRR, PeeringDB, RDAP) ----
+  const SVGNS = "http://www.w3.org/2000/svg";
+  function sv(tag, attrs) {
+    const e = document.createElementNS(SVGNS, tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    return e;
+  }
+  const RANGES = [["7d", "7D", 7, 1], ["30d", "30D", 30, 1], ["90d", "90D", 90, 3], ["1y", "12M", 364, 7]];
+  const METRICS = { updates: ["Anúncios BGP", "anúncios"], v4: ["Prefixos IPv4", "prefixos"], v6: ["Prefixos IPv6", "prefixos"] };
+  const HUES = [262, 192, 152, 28, 330, 48, 0, 214];
+  const hueColor = (i) => "hsl(" + HUES[i % HUES.length] + " 72% 58%)";
+  const DASH_KEY = "asn-toolkit-dash-asn";
+  const WEEKDAYS = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
+  let dash = null, dRange = "30d", dMetric = "updates", dCompare = true, dFam = "all", dToken = 0;
+  let dSort = { key: "prefix", dir: 1 }, dHover = -1, dDonutHi = -1, dChartKey = "", doctorStarted = false;
+
+  const fmtN = (n) => n >= 1e6 ? (n / 1e6).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "M"
+    : n >= 1e4 ? (n / 1e3).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "k" : nf(Math.round(n));
+  function dayDate(i) { const d = new Date(dash.start + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + i); return d; }
+  function dLabel(i, long) {
+    return dayDate(i).toLocaleDateString("pt-BR", long ? { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }
+                                                       : { day: "numeric", month: "short", timeZone: "UTC" });
+  }
+  const isLevel = (m) => m !== "updates";  // contagem de prefixos é um nível, anúncios são soma
+  const rangeDef = () => RANGES.find((r) => r[0] === dRange);
+  const seriesOf = (m) => (dash.series && dash.series[m]) || null;
+  function agg(arr, a, b, level) {  // soma (ou último valor) em [a, b); null se não há amostra
+    if (a < 0) return null;
+    let s = 0, seen = false, last = null;
+    for (let i = a; i < b; i++) {
+      const v = arr[i];
+      if (v === null || v === undefined) continue;
+      seen = true; s += v; last = v;
+    }
+    return seen ? (level ? last : s) : null;
+  }
+  function firstIn(arr, a, b) {
+    for (let i = Math.max(0, a); i < b; i++) if (arr[i] !== null && arr[i] !== undefined) return arr[i];
+    return null;
+  }
+  function buckets(m) {
+    const arr = seriesOf(m), [, , days, step] = rangeDef(), N = arr.length, level = isLevel(m);
+    const n = Math.ceil(days / step), cur = [], prev = [], idx = [];
+    for (let b = 0; b < n; b++) {
+      const end = N - (n - 1 - b) * step, start = end - step;
+      cur.push(agg(arr, start, end, level));
+      prev.push(agg(arr, start - days, end - days, level));
+      idx.push(start);
+    }
+    return { cur, prev: prev.some((v) => v !== null) ? prev : null, idx, step };
+  }
+  function bucketOfDay(B, day) {
+    for (let i = 0; i < B.idx.length; i++) if (B.idx[i] <= day && day < B.idx[i] + B.step) return i;
+    return -1;
+  }
+  const dayIndex = (iso) => Math.round((Date.parse(iso + "T00:00:00Z") - Date.parse(dash.start + "T00:00:00Z")) / 864e5);
+  const famColor = (f) => f === 4 ? "hsl(192 72% 50%)" : "hsl(28 85% 55%)";
+
+  function deltaEl(v, suffix, tail) {
+    const d = el("div", "delta");
+    if (v === null || !isFinite(v)) { d.append(el("i", null, "sem comparação")); return d; }
+    if (v !== 0) {
+      const a = sv("svg", { width: 9, height: 9, viewBox: "0 0 10 10", "aria-hidden": "true" });
+      a.append(sv("path", { d: "M5 1l4 6H1z", fill: "currentColor" }));
+      if (v < 0) a.setAttribute("style", "transform:rotate(180deg)");
+      d.append(a);
+    }
+    const abs = Math.abs(v);
+    d.append(v === 0 ? "sem mudança" : (suffix === "%" ? (abs > 999 ? "muito acima" : abs.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "%")
+                                                          : (v > 0 ? "+" : "−") + nf(abs)), " ", el("i", null, tail));
+    return d;
+  }
+  function sparkEl(values, w, h) {
+    const vals = values.map((v) => v || 0);
+    const s = sv("svg", { width: w, height: h, class: "spark", "aria-hidden": "true" });
+    if (vals.length < 2) return s;
+    const mx = Math.max(...vals) || 1, mn = Math.min(...vals), span = mx - mn || mx;
+    const pts = vals.map((v, i) => [(i / (vals.length - 1)) * w, h - 3 - ((v - mn) / span) * (h - 8)]);
+    const d = pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1)).join(" ");
+    const id = "sp" + Math.random().toString(36).slice(2, 8);
+    const defs = sv("defs", {}), g = sv("linearGradient", { id, x1: 0, y1: 0, x2: 0, y2: 1 });
+    g.append(sv("stop", { offset: 0, "stop-color": "var(--accent)", "stop-opacity": .28 }),
+             sv("stop", { offset: 1, "stop-color": "var(--accent)", "stop-opacity": 0 }));
+    defs.append(g);
+    s.append(defs, sv("path", { d: d + " L" + w + " " + h + " L0 " + h + "Z", fill: "url(#" + id + ")" }),
+             sv("path", { d, fill: "none", stroke: "var(--accent)", "stroke-width": 1.6, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+    return s;
+  }
+  function ringEl(frac) {
+    const r = 16, c = 2 * Math.PI * r, s = sv("svg", { width: 42, height: 42, viewBox: "0 0 42 42", "aria-hidden": "true" });
+    const g = sv("g", { transform: "rotate(-90 21 21)" });
+    g.append(sv("circle", { cx: 21, cy: 21, r, fill: "none", "stroke-width": 5, stroke: "var(--hv)" }),
+             sv("circle", { cx: 21, cy: 21, r, fill: "none", "stroke-width": 5, "stroke-linecap": "round", stroke: "var(--accent)",
+                            "stroke-dasharray": c.toFixed(2), "stroke-dashoffset": (c * (1 - Math.max(0, Math.min(1, frac)))).toFixed(2) }));
+    s.append(g);
+    return s;
+  }
+
+  async function loadDash(asn, refresh) {
+    const token = ++dToken;
+    const btn = $("d-reload");
+    btn.disabled = true;
+    error($("d-error"), "");
+    show($("d-form"), false);
+    show($("d-loading"), !dash);
+    $("d-loading-title").textContent = "Montando o painel" + (asn ? " de " + asn : "") + "…";
+    try {
+      const q = [asn ? "asn=" + encodeURIComponent(asn) : "", refresh ? "refresh=1" : ""].filter(Boolean).join("&");
+      const data = await api("/api/dashboard" + (q ? "?" + q : ""));
+      if (token !== dToken) return;
+      if (!data.available) {
+        const stored = localStorage.getItem(DASH_KEY);
+        if (stored && !asn) { loadDash(stored); return; }
+        show($("d-loading"), false);
+        show($("d-form"), true);
+        $("d-sub").textContent = "Escolha o ASN que o painel acompanha";
+        return;
+      }
+      dash = data;
+      renderDash();
+      loadDashDetail(data);
+      if (!doctorStarted) { doctorStarted = true; testSources(); }
+    } catch (e) {
+      if (token !== dToken) return;
+      error($("d-error"), "Não foi possível montar o painel: " + e.message);
+      if (!dash) show($("d-form"), true);
+    } finally {
+      if (token === dToken) { btn.disabled = false; show($("d-loading"), false); }
+    }
+  }
+
+  // Visibilidade por prefixo e nomes dos vizinhos: a parte lenta do RIPEstat, chega depois.
+  async function loadDashDetail(d) {
+    const info = d.info;
+    info.detail_state = "loading";
+    try {
+      const x = await api("/api/asn/detail", { asn: info.asn,
+        prefixes: info.prefix_rows.slice(0, info.detail_limit).map((r) => r.prefix),
+        asns: info.neighbours.slice(0, 60).map((n) => n.asn) });
+      if (dash !== d) return;
+      for (const r of info.prefix_rows) if (r.prefix in x.visibility) r.visibility = x.visibility[r.prefix];
+      for (const n of info.neighbours) n.name = x.names[n.asn] || "";
+      info.detail_state = "done";
+    } catch (e) {
+      if (dash !== d) return;
+      info.detail_state = "error";
+      info.warnings = (info.warnings || []).concat(["Visibilidade e nomes dos vizinhos indisponíveis: " + e.message]);
+      setList($("d-warn"), info.warnings.concat(d.failed || []));
+    }
+    renderFunnel(); renderDonut(); renderTable(); renderKpis();
+  }
+
+  function renderDash() {
+    const d = dash, info = d.info, rd = info.rdap || {};
+    show($("d-body"), true);
+    const name = info.name || rd.owner || d.asn;
+    $("d-avatar").textContent = (name.match(/[A-Za-zÀ-ÿ0-9]/) || ["A"])[0].toUpperCase();
+    $("d-name").textContent = name;
+    $("d-asn").textContent = d.asn; show($("d-asn"), true);
+    const mainSet = (info.as_set_rows || []).find((s) => s.peeringdb) || (info.as_set_rows || [])[0];
+    const when = new Date(d.generated_at);
+    $("d-sub").textContent = [mainSet && mainSet.name, nf((info.prefix_rows || []).length) + " prefixos anunciados",
+      info.routing && info.routing.first_seen && "no BGP desde " + info.routing.first_seen.slice(0, 4),
+      !isNaN(when) && "atualizado " + ago(when) + (d.cached ? " (cache)" : "")].filter(Boolean).join(" · ");
+    setList($("d-warn"), (info.warnings || []).concat(d.failed || []));
+    renderRange(); renderKpis(); renderChart(); renderFunnel(); renderDonut(); renderHeat(); renderFam(); renderTable(); renderProfile();
+  }
+
+  function renderRange() {
+    $("d-range").replaceChildren(...RANGES.map(([key, label]) => {
+      const b = el("button", null, label);
+      b.type = "button";
+      b.setAttribute("aria-pressed", String(dRange === key));
+      b.addEventListener("click", () => { dRange = key; dHover = -1; renderRange(); renderKpis(); renderChart(); });
+      return b;
+    }));
+  }
+
+  function renderKpis() {
+    if (!dash) return;
+    const [, , days] = rangeDef(), info = dash.info, items = [];
+    for (const m of ["updates", "v4", "v6"]) {
+      const arr = seriesOf(m), b = el("button", "d-kpi");
+      b.type = "button";
+      b.setAttribute("aria-pressed", String(dMetric === m));
+      b.style.animationDelay = (items.length * 40) + "ms";
+      const lbl = el("span", "lbl", METRICS[m][0]);
+      if (dMetric === m) lbl.append(el("i", "dot"));
+      b.append(lbl);
+      if (!arr) {
+        b.disabled = true;
+        b.append(el("span", "val", "–"), el("div", "delta", "RIPEstat não respondeu"));
+        items.push(b);
+        continue;
+      }
+      const N = arr.length, cur = agg(arr, N - days, N, isLevel(m));
+      if (isLevel(m)) {
+        const first = firstIn(arr, N - days, N);
+        b.append(el("span", "val", cur === null ? "–" : nf(cur)),
+                 deltaEl(cur !== null && first !== null ? cur - first : null, "", "no período"));
+      } else {
+        const prev = agg(arr, N - 2 * days, N - days, false);
+        b.append(el("span", "val", cur === null ? "–" : fmtN(cur)),
+                 deltaEl(prev ? (cur - prev) / prev * 100 : null, "%", "vs período anterior"));
+      }
+      const n = Math.min(20, days), stepK = days / n, pts = [];
+      for (let k = 0; k < n; k++) pts.push(agg(arr, Math.round(N - days + k * stepK), Math.round(N - days + (k + 1) * stepK), isLevel(m)));
+      b.append(sparkEl(pts, 96, 34));
+      b.addEventListener("click", () => { dMetric = m; dHover = -1; renderKpis(); renderChart(); });
+      items.push(b);
+    }
+    const nb = info.neighbours || [];
+    const prov = nb.filter((x) => x.type === "provider").length, cust = nb.filter((x) => x.type === "customer").length;
+    const k4 = el("div", "d-kpi");
+    k4.style.animationDelay = "120ms";
+    k4.append(el("span", "lbl", "Vizinhos no BGP"), el("span", "val", nf(nb.length)),
+              el("div", "delta", nf(prov) + (prov === 1 ? " operadora" : " operadoras") + " · " + nf(cust) + (cust === 1 ? " cliente" : " clientes")));
+    const rows = (info.prefix_rows || []).filter((r) => !r.bogon);
+    const healthy = rows.filter((r) => r.rpki === "valid" && r.in_irr).length;
+    const noRoa = rows.filter((r) => r.rpki !== "valid").length, noIrr = rows.filter((r) => !r.in_irr).length;
+    const k5 = el("div", "d-kpi wide"), rr = el("div", "ring-row");
+    k5.style.animationDelay = "160ms";
+    rr.append(el("span", "val", rows.length ? Math.round(healthy / rows.length * 100) + "%" : "–"), ringEl(rows.length ? healthy / rows.length : 0));
+    const okAll = rows.length && healthy === rows.length;
+    k5.append(el("span", "lbl", "Prefixos saudáveis"), rr,
+              el("div", "delta " + (okAll ? "good" : rows.length ? "warn" : ""),
+                 !rows.length ? "nenhum prefixo anunciado" : okAll ? "todos com ROA válido e IRR"
+                 : [noRoa && nf(noRoa) + " sem ROA válido", noIrr && nf(noIrr) + " sem IRR"].filter(Boolean).join(" · ")));
+    $("d-kpis").replaceChildren(...items, k4, k5);
+  }
+
+  function renderChart() {
+    if (!dash) return;
+    const box = $("d-chart"), arr = seriesOf(dMetric), [, , days, step] = rangeDef();
+    $("d-chart-title").textContent = METRICS[dMetric][0] + " no tempo";
+    $("d-chart-sub").textContent = dash.asn + " · " + (step > 1 ? "pontos de " + step + " dias" : "por dia")
+      + (isLevel(dMetric) ? " · prefixos vistos pelo RIS" : " · anúncios vistos pelos coletores RIS");
+    const sw = $("d-compare");
+    if (!arr) { sw.disabled = true; box.replaceChildren(el("p", "feed-empty", "O RIPEstat não devolveu esta série agora. Tente o botão de atualizar.")); return; }
+    const B = buckets(dMetric), canPrev = !!B.prev;
+    sw.disabled = !canPrev;
+    sw.setAttribute("aria-checked", String(dCompare && canPrev));
+    sw.title = canPrev ? "Mostrar o período anterior tracejado" : "O painel guarda 12 meses: no 12M não há período anterior";
+    const prev = dCompare && canPrev ? B.prev : null, cur = B.cur, n = cur.length, level = isLevel(dMetric);
+    const W = Math.max(280, (box.clientWidth || 720) - 8), H = 260, pl = 46, pr = 16, pt = 18, pb = 28;
+    const iw = W - pl - pr, ih = H - pt - pb;
+    const vals = cur.concat(prev || []).filter((v) => v !== null);
+    const rawMax = Math.max(1, ...vals) * (level ? 1.15 : 1);
+    const mag = Math.pow(10, Math.floor(Math.log10(rawMax)));
+    const max = Math.max(level ? 2 : 1, Math.ceil(rawMax / (mag / 2)) * (mag / 2));
+    const X = (i) => pl + (n === 1 ? iw / 2 : (i / (n - 1)) * iw), Y = (v) => pt + ih - (v / max) * ih;
+    function pathOf(values) {  // segmentos contínuos; contagem de prefixos em degraus, anúncios em curva
+      let d = "", prevPt = null;
+      values.forEach((v, i) => {
+        if (v === null) { prevPt = null; return; }
+        const x = X(i), y = Y(v);
+        if (!prevPt) d += "M" + x.toFixed(1) + "," + y.toFixed(1);
+        else if (level) d += " H" + x.toFixed(1) + " V" + y.toFixed(1);
+        else { const cx = (prevPt[0] + x) / 2; d += " C" + cx.toFixed(1) + "," + prevPt[1].toFixed(1) + " " + cx.toFixed(1) + "," + y.toFixed(1) + " " + x.toFixed(1) + "," + y.toFixed(1); }
+        prevPt = [x, y];
+      });
+      return d;
+    }
+    const key = dRange + dMetric + dash.generated_at, animate = key !== dChartKey;
+    dChartKey = key;
+    const s = sv("svg", { width: W, height: H, role: "img", "aria-label": METRICS[dMetric][0] + " no período" });
+    const gid = "dmc";
+    const defs = sv("defs", {}), lg = sv("linearGradient", { id: gid, x1: 0, y1: 0, x2: 0, y2: 1 });
+    lg.append(sv("stop", { offset: 0, "stop-color": "var(--accent)", "stop-opacity": .3 }),
+              sv("stop", { offset: 1, "stop-color": "var(--accent)", "stop-opacity": 0 }));
+    defs.append(lg); s.append(defs);
+    [0, .25, .5, .75, 1].forEach((t, i) => {
+      const v = t * max, y = Y(v);
+      s.append(sv("line", { x1: pl, x2: W - pr, y1: y, y2: y, stroke: "var(--grid)", "stroke-dasharray": i ? "2 4" : "" }));
+      const tx = sv("text", { x: pl - 8, y: y + 3.5, "text-anchor": "end", class: "tick" });
+      tx.textContent = level ? (Number.isInteger(v) ? nf(v) : v.toLocaleString("pt-BR", { maximumFractionDigits: 1 })) : fmtN(v);
+      s.append(tx);
+    });
+    const xt = Math.min(W < 520 ? 3 : 6, n);
+    for (let k = 0; k < xt; k++) {
+      const i = Math.round((k / Math.max(1, xt - 1)) * (n - 1));
+      const tx = sv("text", { x: X(i), y: H - 8, "text-anchor": k === 0 ? "start" : k === xt - 1 ? "end" : "middle", class: "tick" });
+      tx.textContent = dLabel(B.idx[i] + B.step - 1);
+      s.append(tx);
+    }
+    const notes = (dash.changes || []).map((c) => ({ c, b: bucketOfDay(B, dayIndex(c.date)) }))
+      .filter((x) => x.b >= 0 && (dMetric === "updates" || "v" + x.c.family === dMetric));
+    for (const x of notes) {
+      s.append(sv("line", { x1: X(x.b), x2: X(x.b), y1: pt, y2: pt + ih, stroke: famColor(x.c.family), "stroke-opacity": .6, "stroke-dasharray": "2 3" }),
+               sv("circle", { cx: X(x.b), cy: pt + 2, r: 3.5, fill: famColor(x.c.family) }));
+    }
+    if (prev) s.append(sv("path", { d: pathOf(prev), fill: "none", stroke: "var(--tx3)", "stroke-width": 1.5, "stroke-dasharray": "4 4" }));
+    const curD = pathOf(cur);
+    const firstI = cur.findIndex((v) => v !== null);
+    let lastI = -1;
+    for (let i = n - 1; i >= 0; i--) if (cur[i] !== null) { lastI = i; break; }
+    if (curD && firstI >= 0) {
+      s.append(sv("path", { d: curD + " L" + X(lastI).toFixed(1) + "," + (pt + ih) + " L" + X(firstI).toFixed(1) + "," + (pt + ih) + "Z",
+                            fill: "url(#" + gid + ")", class: animate ? "fade" : "" }));
+      const line = sv("path", { d: curD, fill: "none", stroke: "var(--accent)", "stroke-width": 2.2, "stroke-linecap": "round", "stroke-linejoin": "round" });
+      if (animate) { line.setAttribute("pathLength", "1"); line.setAttribute("stroke-dasharray", "1"); line.setAttribute("class", "draw"); }
+      s.append(line,
+               sv("circle", { cx: X(lastI), cy: Y(cur[lastI]), r: 4, fill: "var(--accent)" }),
+               sv("circle", { cx: X(lastI), cy: Y(cur[lastI]), r: 4, fill: "var(--accent)", class: "pingc" }));
+    }
+    const hover = sv("g", {});
+    s.append(hover);
+    const tip = el("div", "tip hidden");
+    const val = (v) => v === null ? "sem dado" : level ? nf(v) : nf(v);
+    function paint(i) {
+      hover.replaceChildren();
+      if (i < 0) { show(tip, false); return; }
+      hover.append(sv("line", { x1: X(i), x2: X(i), y1: pt, y2: pt + ih, stroke: "var(--line-strong)" }));
+      if (prev && prev[i] !== null) hover.append(sv("circle", { cx: X(i), cy: Y(prev[i]), r: 3.5, "stroke-width": 2, fill: "var(--panel)", stroke: "var(--tx3)" }));
+      if (cur[i] !== null) hover.append(sv("circle", { cx: X(i), cy: Y(cur[i]), r: 5, "stroke-width": 2.5, fill: "var(--panel)", stroke: "var(--accent)" }));
+      const a = B.idx[i], z = a + B.step - 1;
+      const rows = [el("div", "when", B.step > 1 ? dLabel(a) + " – " + dLabel(z) : dLabel(a, true))];
+      const r1 = el("div", "r"), l1 = el("span"); l1.append(el("i", "sw-dot"), level ? "Prefixos" : "Anúncios");
+      r1.append(l1, el("b", null, val(cur[i]))); rows.push(r1);
+      if (prev) {
+        const r2 = el("div", "r prev"), l2 = el("span"); l2.append(el("i", "sw-line"), "Período anterior");
+        r2.append(l2, el("b", null, val(prev[i]))); rows.push(r2);
+        if (!level && cur[i] !== null && prev[i]) {
+          const dd = (cur[i] - prev[i]) / prev[i] * 100;
+          rows.push(el("div", "r prev", (dd >= 0 ? "▲ " : "▼ ") + Math.abs(dd).toLocaleString("pt-BR", { maximumFractionDigits: 0 }) + "%"));
+        }
+      }
+      for (const x of notes.filter((x) => x.b === i)) {
+        const ev = el("div", "ev"), dot = el("i", "sw-dot");
+        dot.style.background = famColor(x.c.family);
+        ev.append(dot, "IPv" + x.c.family + ": " + x.c.before + " → " + x.c.after + " prefixos em " + dLabel(dayIndex(x.c.date)));
+        rows.push(ev);
+      }
+      tip.replaceChildren(...rows);
+      show(tip, true);
+      const flip = X(i) > W - 220;
+      tip.style.left = (flip ? X(i) - 208 : Math.max(8, X(i) + 12)) + "px";
+    }
+    s.addEventListener("pointermove", (ev) => {
+      const r = s.getBoundingClientRect();
+      const i = Math.max(0, Math.min(n - 1, Math.round(((ev.clientX - r.left - pl) / iw) * (n - 1))));
+      if (i !== dHover) { dHover = i; paint(i); }
+    });
+    s.addEventListener("pointerleave", () => { dHover = -1; paint(-1); });
+    box.replaceChildren(s, tip);
+    if (dHover >= 0 && dHover < n) paint(dHover);
+  }
+  $("d-compare").addEventListener("click", () => { dCompare = !dCompare; renderChart(); });
+  if (typeof ResizeObserver === "function") {
+    let raf = 0, lastW = 0;
+    new ResizeObserver((entries) => {
+      const w = Math.round(entries[0].contentRect.width);
+      if (!dash || w === lastW) return;
+      lastW = w;
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(renderChart);
+    }).observe($("d-chart"));
+  }
+
+  function renderFunnel() {
+    const info = dash.info, rows = (info.prefix_rows || []).filter((r) => !r.bogon), g = (info.thresholds || {}).global || 90;
+    const s1 = rows.filter((r) => r.in_irr), s2 = s1.filter((r) => r.rpki === "valid");
+    const known = rows.some((r) => typeof r.visibility === "number");
+    const s3 = s2.filter((r) => typeof r.visibility === "number" && r.visibility >= g);
+    const steps = [["Anunciados", rows.length], ["Com objeto no IRR", s1.length], ["+ ROA válido no RPKI", s2.length],
+                   ["+ visíveis em ≥ " + g + "% do RIS", known ? s3.length : null]];
+    $("d-funnel").replaceChildren(...steps.map(([label, v], i) => {
+      const box = el("div"), l = el("div", "fn-l"), b = el("b");
+      if (v === null) b.append(el("span", "pending", info.detail_state === "loading" ? "carregando…" : "sem dado"));
+      else {
+        b.append(nf(v));
+        if (i > 0 && steps[i - 1][1]) b.append(el("small", null, "−" + Math.round((1 - v / steps[i - 1][1]) * 100) + "%"));
+      }
+      l.append(el("span", null, label), b);
+      const bar = el("div", "fn-bar"), fill = el("i");
+      const w = v === null || !rows.length ? 0 : v / rows.length;
+      fill.style.width = Math.max(v ? 2 : 0, w * 100) + "%";
+      fill.style.animationDelay = (i * 70) + "ms";
+      fill.style.background = "linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) " + (100 - i * 18) + "%, var(--cyan)))";
+      fill.style.opacity = String(1 - i * .12);
+      bar.append(fill);
+      box.append(l, bar);
+      return box;
+    }));
+  }
+
+  const shortName = (n) => (n.name || "").replace(/^AS\d+\s*-\s*/i, "").trim();
+  function renderDonut() {
+    const nb = (dash.info.neighbours || []).slice().sort((a, b) => (b.power || 0) - (a.power || 0));
+    const box = $("d-donut");
+    if (!nb.length) { box.replaceChildren(el("p", "feed-empty", "O RIS não mostra vizinhos para este AS.")); return; }
+    const top = nb.slice(0, 5), rest = nb.slice(5);
+    const items = top.map((n) => ({ n, label: shortName(n) || n.asn, v: n.power || 0 }));
+    if (rest.length) items.push({ n: null, label: "outros " + rest.length, v: rest.reduce((t, x) => t + (x.power || 0), 0) });
+    let tot = items.reduce((t, x) => t + x.v, 0);
+    if (!tot) { items.forEach((x) => { x.v = 1; }); tot = items.length; }
+    const r = 46, c = 2 * Math.PI * r, wrap = el("div", "donut-wrap"), dn = el("div", "donut");
+    const s = sv("svg", { width: 120, height: 120, viewBox: "0 0 120 120", role: "img", "aria-label": "Peso dos vizinhos" });
+    const g = sv("g", { transform: "rotate(-90 60 60)" });
+    g.append(sv("circle", { cx: 60, cy: 60, r, fill: "none", "stroke-width": 14, stroke: "var(--hv)" }));
+    const center = el("div", "donut-c"), cb = el("b"), cs = el("span");
+    center.append(el("div")); center.firstChild.append(cb, cs);
+    const arcs = [], rowsEls = [];
+    function hi(i) {
+      dDonutHi = i;
+      arcs.forEach((a, k) => { a.setAttribute("stroke-width", k === i ? 17 : 14); a.setAttribute("opacity", i >= 0 && k !== i ? .35 : 1); });
+      rowsEls.forEach((b, k) => b.classList.toggle("on", k === i));
+      cb.textContent = i >= 0 ? Math.round(items[i].v / tot * 100) + "%" : nf(nb.length);
+      cs.textContent = i >= 0 ? items[i].label : (nb.length === 1 ? "vizinho" : "vizinhos");
+    }
+    let acc = 0;
+    items.forEach((x, i) => {
+      const a = sv("circle", { cx: 60, cy: 60, r, fill: "none", "stroke-width": 14, stroke: hueColor(i),
+                               "stroke-dasharray": Math.max(0, x.v / tot * c - 2).toFixed(2) + " " + c.toFixed(2),
+                               "stroke-dashoffset": (-acc * c).toFixed(2) });
+      a.addEventListener("pointerenter", () => hi(i));
+      a.addEventListener("pointerleave", () => hi(-1));
+      acc += x.v / tot;
+      arcs.push(a); g.append(a);
+    });
+    s.append(g); dn.append(s, center);
+    const legend = el("div", "legend2");
+    items.forEach((x, i) => {
+      const b = el("button"), sq = el("span", "sq");
+      b.type = "button";
+      sq.style.background = hueColor(i);
+      b.append(sq, el("span", "nm", x.label));
+      if (x.n) b.append(el("span", "ty", (REL[x.n.type] || ["?"])[0]));
+      b.append(el("span", "pc", Math.round(x.v / tot * 100) + "%"));
+      if (x.n) { b.title = x.n.asn + (shortName(x.n) ? " · " + shortName(x.n) : "") + " · abrir a página do AS"; b.addEventListener("click", () => { location.hash = "#/asn/" + x.n.asn; }); }
+      else { b.disabled = true; b.title = rest.map((n) => n.asn).join(", "); }
+      b.addEventListener("pointerenter", () => hi(i));
+      b.addEventListener("pointerleave", () => hi(-1));
+      rowsEls.push(b); legend.append(b);
+    });
+    wrap.append(dn, legend);
+    box.replaceChildren(wrap);
+    hi(-1);
+  }
+
+  function renderHeat() {
+    const box = $("d-heat"), arr = seriesOf("updates");
+    if (!arr) { box.replaceChildren(el("p", "feed-empty", "Sem a série de anúncios do RIPEstat.")); return; }
+    const N = arr.length, weeks = 26, lastWd = dayDate(N - 1).getUTCDay(), cells = [];
+    for (let w = 0; w < weeks; w++) {
+      const col = [];
+      for (let d = 0; d < 7; d++) {
+        const i = N - 1 - ((weeks - 1 - w) * 7 + (lastWd - d));
+        col.push({ i, v: i >= 0 && i < N ? arr[i] : undefined });
+      }
+      cells.push(col);
+    }
+    const flat = cells.flat().filter((c) => typeof c.v === "number");
+    const max = Math.max(1, ...flat.map((c) => c.v));
+    const mix = (k) => "color-mix(in srgb, var(--accent) " + Math.round(18 + k * 82) + "%, transparent)";
+    const foot = el("div", "heat-foot"), info = el("span");
+    const totalTxt = () => { const b = el("b", null, fmtN(flat.reduce((t, c) => t + c.v, 0))); info.replaceChildren(b, " anúncios em 6 meses"); };
+    const grid = el("div", "heat-grid");
+    for (const col of cells) {
+      const ce = el("div", "heat-col");
+      for (const c of col) {
+        const cell = el("i");
+        if (typeof c.v !== "number") { cell.className = c.i >= N ? "none" : ""; ce.append(cell); continue; }
+        const k = Math.pow(c.v / max, .6);
+        if (k >= .04) cell.style.background = mix(k);
+        cell.title = nf(c.v) + " anúncios · " + dLabel(c.i, true);
+        cell.addEventListener("pointerenter", () => { info.replaceChildren(el("b", null, nf(c.v)), " anúncios · " + dLabel(c.i, true)); });
+        cell.addEventListener("pointerleave", totalTxt);
+        ce.append(cell);
+      }
+      grid.append(ce);
+    }
+    totalTxt();
+    const scale = el("span", "heat-scale");
+    scale.append("menos");
+    for (const k of [.05, .3, .55, .8, 1]) { const i = el("i"); i.style.background = mix(k); scale.append(i); }
+    scale.append("mais");
+    foot.append(info, scale);
+    const best = flat.reduce((m, c) => (c.v > m.v ? c : m), { v: -1, i: 0 });
+    const wd = [0, 0, 0, 0, 0, 0, 0], wn = [0, 0, 0, 0, 0, 0, 0];
+    flat.forEach((c) => { const k = dayDate(c.i).getUTCDay(); wd[k] += c.v; wn[k]++; });
+    const avgWd = wd.map((t, k) => wn[k] ? t / wn[k] : 0);
+    const mini = el("div", "mini3");
+    for (const [k, v, sub] of [["Pico", best.v >= 0 ? fmtN(best.v) : "–", best.v >= 0 ? dLabel(best.i) : ""],
+                               ["Média", flat.length ? fmtN(flat.reduce((t, c) => t + c.v, 0) / flat.length) : "–", "anúncios por dia"],
+                               ["Mais ativo", flat.length ? WEEKDAYS[avgWd.indexOf(Math.max(...avgWd))] : "–", "dia da semana"]]) {
+      const m = el("div", "mini");
+      m.append(el("div", "k", k), el("div", "v", v), el("div", "s", sub));
+      mini.append(m);
+    }
+    box.replaceChildren(grid, foot, mini);
+  }
+
+  function renderFam() {
+    const rows = dash.info.prefix_rows || [];
+    const counts = { all: rows.length, 4: rows.filter((r) => !r.prefix.includes(":")).length, 6: rows.filter((r) => r.prefix.includes(":")).length };
+    $("d-fam").replaceChildren(...[["all", "Todos"], ["4", "IPv4"], ["6", "IPv6"]].map(([key, label]) => {
+      const b = el("button", null, label);
+      b.type = "button";
+      b.setAttribute("aria-pressed", String(dFam === key));
+      b.append(el("span", null, nf(counts[key])));
+      b.addEventListener("click", () => { dFam = key; renderFam(); renderTable(); });
+      return b;
+    }));
+  }
+
+  function ipKey(p) {  // ordena prefixos pelo endereço, IPv4 antes de IPv6
+    const [addr, len] = p.split("/");
+    if (!addr.includes(":")) return "4" + addr.split(".").map((x) => x.padStart(3, "0")).join(".") + "/" + (len || "").padStart(3, "0");
+    const [h, t] = addr.split("::"), hp = h ? h.split(":") : [], tp = t !== undefined && t ? t.split(":") : [];
+    const full = hp.concat(Array(Math.max(0, 8 - hp.length - tp.length)).fill("0"), tp);
+    return "6" + full.map((x) => x.padStart(4, "0")).join(":") + "/" + (len || "").padStart(3, "0");
+  }
+  const RPKI_ORDER = { valid: 0, not_found: 1, unknown: 2 };
+  function renderTable() {
+    const info = dash.info, srcs = {};
+    for (const ro of info.route_objects || []) srcs[ro.prefix] = ro.sources || [];
+    const cols = [["prefix", "Prefixo"], ["rpki", "RPKI"], ["irr", "IRR"], ["vis", "Visibilidade"]];
+    $("d-thead").replaceChildren(...cols.map(([key, label]) => {
+      const th = el("th"), b = el("button", dSort.key === key ? "on" : null, label);
+      th.scope = "col";
+      b.type = "button";
+      if (dSort.key === key) { b.append(el("span", null, dSort.dir > 0 ? "▲" : "▼")); th.setAttribute("aria-sort", dSort.dir > 0 ? "ascending" : "descending"); }
+      b.addEventListener("click", () => { dSort = { key, dir: dSort.key === key ? -dSort.dir : 1 }; renderTable(); });
+      th.append(b);
+      return th;
+    }));
+    const val = {
+      prefix: (r) => ipKey(r.prefix),
+      rpki: (r) => r.rpki in RPKI_ORDER ? RPKI_ORDER[r.rpki] : -1,
+      irr: (r) => r.in_irr ? 0 : 1,
+      vis: (r) => typeof r.visibility === "number" ? r.visibility : -1,
+    }[dSort.key];
+    const rows = (info.prefix_rows || []).filter((r) => dFam === "all" || (dFam === "6") === r.prefix.includes(":"))
+      .slice().sort((a, b) => { const x = val(a), y = val(b); return (x < y ? -1 : x > y ? 1 : 0) * dSort.dir || (ipKey(a.prefix) < ipKey(b.prefix) ? -1 : 1); });
+    if (!rows.length) {
+      const td = el("td", "no-rows", "Nenhum prefixo anunciado nesta família."); td.colSpan = 4;
+      const tr = el("tr"); tr.append(td);
+      $("d-rows").replaceChildren(tr);
+      return;
+    }
+    $("d-rows").replaceChildren(...rows.map((r) => {
+      const tr = el("tr"), p = el("td");
+      p.append(el("span", "mono", r.prefix));
+      if (r.bogon) p.append(el("span", "sub", "bogon"));
+      const rp = el("td"); rp.append(rpkiBadge(r.rpki));
+      const ir = el("td"), list = srcs[r.prefix] || [];
+      ir.append(badge(r.in_irr ? ["com objeto", "ok"] : ["sem objeto", "warn"]));
+      if (list.length) ir.append(el("span", "sub srcs", list.join(" · ")));
+      const vi = el("td");
+      if (typeof r.visibility === "number") {
+        const g = (info.thresholds || {}).global || 90, lo = (info.thresholds || {}).low || 10;
+        const box = el("span", "vis"), bar = el("span", "vis-bar"), fill = el("i");
+        fill.className = r.visibility >= g ? "f-ok" : r.visibility >= lo ? "f-warn" : "f-crit";
+        fill.style.width = Math.max(2, r.visibility) + "%";
+        bar.append(fill);
+        box.append(bar, el("span", "mono", pct(r.visibility)));
+        vi.append(box);
+      } else vi.append(el("span", "pending", info.detail_state === "loading" ? "carregando…" : "sem dado"));
+      tr.append(p, rp, ir, vi);
+      return tr;
+    }));
+  }
+
+  function renderProfile() {
+    const box = $("d-profile"), pf = meta && meta.profile, info = dash.info, kids = [];
+    const head = el("div", "prof-head");
+    head.append(el("span", null, "Perfil do roteador"), el("span", "badge2" + (pf ? " on" : ""), pf ? "Ativo" : "Sem perfil"));
+    kids.push(head);
+    if (pf) {
+      kids.push(el("div", "big", pf.name), el("div", "dash-sub", "AS" + pf.local_asn + " · comunidades por " + (pf.customer_id === "vlan" ? "VLAN" : "id") + " · base " + pf.customer_base));
+      const chips = (title, list) => {
+        if (!list || !list.length) return;
+        kids.push(el("div", "k", title + " · " + list.length));
+        const c = el("div", "chips");
+        for (const x of list) c.append(el("span", null, x));
+        kids.push(c);
+      };
+      chips("Upstreams", pf.upstreams);
+      chips("Clientes", pf.customers);
+    } else {
+      kids.push(el("p", null, "Rode o serve com --profile para o painel e o gerador usarem os nomes, comunidades e listas do seu roteador."));
+    }
+    const go = el("button", "go", "Gerar sessão BGP");
+    go.type = "button";
+    go.addEventListener("click", () => { location.hash = "#/gerador"; });
+    kids.push(go);
+    const net = (info.ixs || []).map((x) => [x.name, x.speed ? speed(x.speed) : "", x.rs_peer ? "IX · route server" : "IX"])
+      .concat((info.facilities || []).map((f) => [f.name, [f.city, f.country].filter(Boolean).join("/"), "datacenter"]));
+    if (net.length) {
+      kids.push(el("div", "k", "Presença · PeeringDB"));
+      const ul = el("ul", "net");
+      for (const [name, right, kind] of net.slice(0, 6)) {
+        const li = el("li"), nm = el("span", "nm", name);
+        nm.title = kind + " · " + name;
+        li.append(nm, el("b", null, right || kind));
+        ul.append(li);
+      }
+      kids.push(ul);
+    }
+    const more = el("a", "more", "Abrir a página completa de " + dash.asn + " →");
+    more.href = "#/asn/" + dash.asn;
+    kids.push(more);
+    box.replaceChildren(...kids);
+  }
+
+  $("d-reload").addEventListener("click", () => loadDash(dash ? dash.asn : localStorage.getItem(DASH_KEY) || "", true));
+  $("d-form").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const v = $("d-asn-q").value.trim();
+    if (!/^(AS)?\d{1,10}$/i.test(v)) { error($("d-error"), "Informe um ASN, ex: AS64500"); return; }
+    const asn = "AS" + v.replace(/^AS/i, "");
+    localStorage.setItem(DASH_KEY, asn);
+    loadDash(asn);
   });
 
   // ---- Consulta de ASN: página do AS (IRR, RIPEstat, PeeringDB, RDAP) ----
@@ -1451,18 +2290,24 @@ PAGE = r"""<!DOCTYPE html>
   $("ai-filter").addEventListener("input", renderPanel);
   $("ai-close").addEventListener("click", () => { show($("asn-result"), false); asnInfo = null; detailToken++; });
 
-  // ---- Navegação por hash: #/ (visão geral) e #/gerador ----
-  const VIEWS = { "": ["overview", "Visão geral"], "gerador": ["generator", "Gerador BGP"] };
+  // ---- Navegação por hash: #/ (visão geral), #/asn[/AS64500] e #/gerador ----
+  const VIEWS = { "": ["overview", "Visão geral"], "asn": ["asn", "Consultar ASN"], "gerador": ["generator", "Gerador BGP"] };
   function route() {
-    const key = location.hash.replace(/^#\/?/, "");
-    const [view, title] = VIEWS[key] || VIEWS[""];
-    show($("view-overview"), view === "overview");
-    show($("view-generator"), view === "generator");
+    const parts = location.hash.replace(/^#\/?/, "").split("/");
+    const [view, title] = VIEWS[parts[0]] || VIEWS[""];
+    for (const v of ["overview", "asn", "generator"]) show($("view-" + v), view === v);
     document.querySelectorAll(".nav-link").forEach((a) => {
       if (a.dataset.view === view) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
     });
     document.title = title + " · ASN Toolkit";
-    if (view === "overview" && !loaded) { loaded = true; loadOverview(); }
+    if (view === "overview" && !loaded) { loaded = true; loadDash(""); loadOverview(); }
+    if (view === "overview" && dash) renderChart();  // a largura do gráfico pode ter mudado escondido
+    if (view === "asn") {
+      const want = /^AS\d{1,10}$/i.test(parts[1] || "") ? parts[1].toUpperCase() : "";
+      if (want && (!asnInfo || asnInfo.asn !== want)) consultAsn(want);
+      else if (!want) $("asn-q").focus();
+    }
+    window.scrollTo(0, 0);
   }
   window.addEventListener("hashchange", route);
   route();

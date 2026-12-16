@@ -139,8 +139,15 @@ asn-toolkit serve                                        # http://localhost:8080
 asn-toolkit serve --snapshot /var/lib/asn-toolkit/last.json --profile perfil.json
 ```
 
-- **Visão geral:** resultado do último `check-meus-blocos` (prefixos, RPKI, IRR, upstreams e alertas), com filtro por status e download do relatório `.md`. Lê só o snapshot em disco e não consulta a rede ao abrir. Para manter os dados atualizados, use o verificador do Docker Compose ou agende o check no cron, e clique em **Recarregar**. **Testar fontes** roda o `doctor` na hora.
-- **Consultar ASN** (na Visão geral): página do AS com menu de seções. Mostra a conectividade IPv4/IPv6 (operadoras, clientes e indefinidos vistos no RIS; prefixos com visibilidade, RPKI e route object), a lista de vizinhos, os prefixos anunciados, os route objects, os AS-SETs do IRR e do PeeringDB com cone e membros, IXs e facilidades, verificações de segurança (bogons, RPKI inválido, anúncio sem objeto no IRR, baixa visibilidade, IRR sem ROA) e o registro (RDAP e PeeringDB). Visibilidade por prefixo e nomes dos vizinhos chegam numa segunda etapa, porque dependem de várias consultas ao RIPEstat. Sequestro e vazamento de rota não aparecem: exigem coletores próprios.
+- **Visão geral:** painel do seu AS (o `local_asn` do perfil; sem perfil, o painel pergunta qual ASN acompanhar). Mostra:
+  - KPIs de anúncios BGP, prefixos IPv4 e IPv6, vizinhos e a parcela de prefixos com ROA válido e IRR.
+  - O gráfico no tempo (7D, 30D, 90D ou 12M), com o período anterior tracejado e marcas quando a contagem de prefixos muda.
+  - A cobertura dos prefixos (IRR, RPKI e visibilidade) e o peso de cada vizinho no RIS.
+  - Os anúncios por dia em 26 semanas e a tabela de prefixos.
+  - O cartão do perfil do roteador e o teste das fontes externas.
+
+  Os dados vêm do RIPEstat, do IRR, do PeeringDB e do RDAP e ficam 10 min em cache; o botão de atualizar busca de novo. Se houver snapshot do `check-meus-blocos`, a auditoria dos seus blocos aparece no fim, com filtro por status e download do relatório `.md`.
+- **Consultar ASN:** página do AS (em `#/asn/AS64500`) com menu de seções. Mostra a conectividade IPv4/IPv6 (operadoras, clientes e indefinidos vistos no RIS; prefixos com visibilidade, RPKI e route object), a lista de vizinhos, os prefixos anunciados, os route objects, os AS-SETs do IRR e do PeeringDB com cone e membros, IXs e facilidades, verificações de segurança (bogons, RPKI inválido, anúncio sem objeto no IRR, baixa visibilidade, IRR sem ROA) e o registro (RDAP e PeeringDB). Visibilidade por prefixo e nomes dos vizinhos chegam numa segunda etapa, porque dependem de várias consultas ao RIPEstat. Sequestro e vazamento de rota não aparecem: exigem coletores próprios.
 - **Gerador BGP:** a versão web do `gen-config`.
 
 O painel não tem login e escuta só em `127.0.0.1`. Para expor em outra interface (`--host`), use uma rede confiável ou um proxy com autenticação.

@@ -19,6 +19,7 @@ import re
 import socket
 import sys
 import textwrap
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -1668,6 +1669,19 @@ class WebHandler(BaseHTTPRequestHandler):
             })
         elif path == "/api/overview":
             self.send_json(200, api_overview(self.snapshot_path))
+        elif path == "/api/dashboard":
+            query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            asn = (query.get("asn") or [""])[0].strip()
+            if not asn and self.profile is not None:
+                asn = str(self.profile.local_asn)
+            if not asn:
+                self.send_json(200, {"available": False, "reason": "sem perfil do roteador; informe um ASN"})
+                return
+            try:
+                self.send_json(200, cached_dashboard(asn, self.timeout_seconds, self.max_members,
+                                                     refresh=(query.get("refresh") or [""])[0] == "1"))
+            except ToolError as exc:
+                self.send_json(400, {"error": str(exc)})
         elif path == "/api/report.md":
             snapshot = load_snapshot(self.snapshot_path)
             if not snapshot or not isinstance(snapshot.get("results"), list):
@@ -1703,7 +1717,7 @@ class WebHandler(BaseHTTPRequestHandler):
             elif path == "/api/asn":
                 self.send_json(200, api_asn_info(payload, self.timeout_seconds, self.max_members))
             elif path == "/api/asn/detail":
-                self.send_json(200, api_asn_detail(payload, self.timeout_seconds))
+                self.send_json(200, cached_asn_detail(payload, self.timeout_seconds))
             elif path == "/api/generate":
                 self.send_json(200, api_generate(payload, self.profile if payload.get("use_profile") else None))
             else:
@@ -2091,6 +2105,123 @@ def api_lookup(payload: dict[str, Any], timeout: float, max_members: int) -> dic
         max_members=max_members, with_prefixes=needs_irr(session),
     )
     data["suggested_max_prefix"] = suggested_max_prefix(data)
+    return data
+
+
+DASHBOARD_DAYS = 365  # 2 anos de atividade levam ~60 s no RIPEstat; 1 ano leva ~8 s
+DASHBOARD_TTL = 600.0  # segundos que a Visao geral reaproveita os dados de um ASN
+_dashboard_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+_dashboard_lock = threading.Lock()
+
+
+def get_update_activity(asn: str, start: dt.date, days: int, timeout: float) -> list[int | None]:
+    """Anuncios BGP por dia vistos pelo RIS (bgp-update-activity). None = dia sem amostra."""
+    url = "https://stat.ripe.net/data/bgp-update-activity/data.json?" + urllib.parse.urlencode({
+        "resource": asn, "starttime": start.isoformat() + "T00:00", "min_sampling_period": 86400,
+        "max_samples": days + 5})
+    by_day: dict[str, int] = {}
+    for item in fetch_json(url, timeout).data.get("data", {}).get("updates") or []:
+        if isinstance(item, dict) and isinstance(item.get("starttime"), str):
+            count = item.get("announcements")
+            by_day[item["starttime"][:10]] = count if isinstance(count, int) else 0
+    return [by_day.get((start + dt.timedelta(days=i)).isoformat()) for i in range(days)]
+
+
+def get_prefix_count_history(asn: str, timeout: float) -> dict[int, list[tuple[str, int]]]:
+    """Pontos de mudanca da contagem de prefixos anunciados (prefix-count), por familia."""
+    data = fetch_json(ripe_url("prefix-count", asn), timeout).data.get("data", {})
+    out: dict[int, list[tuple[str, int]]] = {}
+    for version in (4, 6):
+        points = [(str(p["timestamp"])[:10], p["prefixes"]) for p in data.get(f"ipv{version}") or []
+                  if isinstance(p, dict) and isinstance(p.get("prefixes"), int) and p.get("timestamp")]
+        out[version] = sorted(points)
+    return out
+
+
+def daily_steps(points: list[tuple[str, int]], start: dt.date, days: int) -> list[int | None]:
+    """Expande pontos de mudanca em um valor por dia (o ultimo ponto ate aquele dia)."""
+    out: list[int | None] = []
+    value: int | None = None
+    index = 0
+    for i in range(days):
+        day = (start + dt.timedelta(days=i)).isoformat()
+        while index < len(points) and points[index][0] <= day:
+            value = points[index][1]
+            index += 1
+        out.append(value)
+    return out
+
+
+def api_dashboard(asn_value: str, timeout: float, max_members: int, today: dt.date | None = None) -> dict[str, Any]:
+    """Visao geral de um ASN: series do RIPEstat (12 meses) + tudo de api_asn_info."""
+    raw = str(asn_value or "").strip()
+    if not re.fullmatch(r"(?:AS)?\d{1,10}", raw, re.I):
+        raise ToolError("Informe um ASN, ex: AS64500")
+    asn = normalize_asn(raw)
+    today = today or dt.datetime.now(dt.timezone.utc).date()
+    start = today - dt.timedelta(days=DASHBOARD_DAYS)  # o dia de hoje ainda nao fechou
+    failed: list[str] = []
+    per_call = max(timeout, 30.0)
+
+    def guarded(label: str, fn: Any, default: Any) -> Any:
+        try:
+            return fn()
+        except (ToolError, OSError, ValueError) as exc:
+            failed.append(f"{label}: {exc}")
+            return default
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        f_up = pool.submit(guarded, "RIPEstat (atividade BGP)",
+                           lambda: get_update_activity(asn, start, DASHBOARD_DAYS, per_call), None)
+        f_pc = pool.submit(guarded, "RIPEstat (contagem de prefixos)",
+                           lambda: get_prefix_count_history(asn, per_call), None)
+        f_info = pool.submit(api_asn_info, {"asn": asn}, timeout, max_members)
+        info = f_info.result()
+        updates, counts = f_up.result(), f_pc.result()
+    series: dict[str, list[int | None] | None] = {"updates": updates, "v4": None, "v6": None}
+    changes: list[dict[str, Any]] = []
+    if counts is not None:
+        first = start.isoformat()
+        for version in (4, 6):
+            series[f"v{version}"] = daily_steps(counts[version], start, DASHBOARD_DAYS)
+            before = None
+            for day, value in counts[version]:
+                if before is not None and value != before and day >= first:
+                    changes.append({"date": day, "family": version, "before": before, "after": value})
+                before = value
+        changes.sort(key=lambda c: (c["date"], c["family"]))
+    return {"available": True, "asn": asn, "start": start.isoformat(), "days": DASHBOARD_DAYS,
+            "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+            "series": series, "changes": changes, "failed": failed, "info": info}
+
+
+def cached_dashboard(asn_value: str, timeout: float, max_members: int, refresh: bool = False) -> dict[str, Any]:
+    """api_dashboard com cache em memoria de DASHBOARD_TTL segundos por ASN."""
+    key = normalize_asn(asn_value) if re.fullmatch(r"(?:AS)?\d{1,10}", str(asn_value).strip(), re.I) else ""
+    with _dashboard_lock:  # uma montagem por vez: a pagina pode pedir de novo durante a primeira
+        hit = _dashboard_cache.get(key)
+        if hit and not refresh and time.monotonic() - hit[0] < DASHBOARD_TTL:
+            return dict(hit[1], cached=True)
+        data = api_dashboard(asn_value, timeout, max_members)
+        _dashboard_cache[key] = (time.monotonic(), data)
+        return dict(data, cached=False)
+
+
+_detail_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+
+
+def cached_asn_detail(payload: dict[str, Any], timeout: float) -> dict[str, Any]:
+    """api_asn_detail com o mesmo cache da Visao geral: 40-60 s de RIPEstat por consulta."""
+    key = json.dumps([str(payload.get("asn") or "").upper(), payload.get("prefixes"), payload.get("asns")],
+                     sort_keys=True)
+    hit = _detail_cache.get(key)
+    if hit and time.monotonic() - hit[0] < DASHBOARD_TTL:
+        return hit[1]
+    data = api_asn_detail(payload, timeout)
+    if not any(data.get("failed", {}).values()):  # resultado parcial nao fica guardado
+        if len(_detail_cache) > 64:
+            _detail_cache.clear()
+        _detail_cache[key] = (time.monotonic(), data)
     return data
 
 
