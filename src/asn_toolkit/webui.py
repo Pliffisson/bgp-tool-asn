@@ -356,7 +356,7 @@ PAGE = r"""<!DOCTYPE html>
         <select id="session_type" name="session_type" class="hidden" aria-hidden="true" tabindex="-1"></select>
         <label for="asn">ASN do vizinho</label>
         <input id="asn" name="asn" placeholder="AS64500" required inputmode="text">
-        <label for="as_set">AS-SET <span class="hint">(opcional: padrão é o do PeeringDB)</span></label>
+        <label for="as_set">AS-SET <span class="hint">(opcional: vazio usa o do PeeringDB ou os route objects do ASN)</span></label>
         <input id="as_set" name="as_set" placeholder="AS-EXEMPLO">
         <button type="submit" id="lookup-btn" class="block">Buscar no IRR</button>
       </form>

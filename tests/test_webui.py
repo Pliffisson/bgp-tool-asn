@@ -118,6 +118,9 @@ def fake_irr(query, timeout):
         return {"v4": [{"prefixes": ["203.0.113.0/24", "192.0.2.0/24"]}], "v6": []}
     if "asnPrefixes" in query:
         return {"v4": [{"prefixes": ["203.0.113.0/24"]}], "v6": [{"prefixes": ["2001:db8::/32"]}]}
+    if "rpslObjects" in query:  # AS-SETs que contem o ASN
+        return {"rpslObjects": [{"rpslPk": "AS64500:AS-ANNOUNCEMENTS", "source": "TC"},
+                                {"rpslPk": "AS-UPSTREAM-CUSTOMERS", "source": "RADB"}]}
     raise AssertionError(query)
 
 
@@ -181,6 +184,45 @@ class AsnInfoTest(unittest.TestCase):
     def test_invalid_asn(self):
         with self.assertRaises(toolkit.ToolError):
             toolkit.api_asn_info({"asn": "AS-EXEMPLO"}, 5, 500)
+
+
+class AsSetFieldTest(unittest.TestCase):
+    """Campo AS-SET do gerador: ASN digitado e AS-SET do cliente fora do PeeringDB."""
+
+    def setUp(self):
+        patch_sources(self, FakeSources(json_routes={
+            "/api/net": {"data": [{"id": 7, "name": "Cliente", "irr_as_set": ""}]}}))
+        patcher = mock.patch.object(toolkit, "irr_graphql", fake_irr)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_own_asn_in_field_uses_route_objects(self):
+        data = toolkit.collect_session_data("AS64500", 5, as_set="64500")
+        self.assertEqual(data["source"], "route objects de AS64500")
+        self.assertEqual(data["prefixes_v4"], ["203.0.113.0/24"])
+        self.assertIn("Campo AS-SET com o proprio ASN: usando os route objects de AS64500", data["warnings"])
+
+    def test_other_asn_in_field_explains(self):
+        with self.assertRaises(toolkit.ToolError) as ctx:
+            toolkit.collect_session_data("AS64500", 5, as_set="AS64501")
+        self.assertIn("e um ASN, nao um AS-SET", str(ctx.exception))
+
+    def test_customer_as_set_outside_peeringdb_is_suggested(self):
+        data = toolkit.collect_session_data("AS64500", 5)
+        self.assertEqual(data["as_sets"], [])  # sugere, nao usa sozinho
+        hint = [w for w in data["warnings"] if "nao esta no PeeringDB" in w]
+        self.assertEqual(len(hint), 1)
+        self.assertIn("AS64500:AS-ANNOUNCEMENTS (TC)", hint[0])
+        self.assertNotIn("AS-UPSTREAM-CUSTOMERS", hint[0])  # AS-SET de terceiro nao entra
+
+    def test_suggestion_failure_is_ignored(self):
+        def failing(query, timeout):
+            if "rpslObjects" in query:
+                raise toolkit.ToolError("Timeout")
+            return fake_irr(query, timeout)
+        with mock.patch.object(toolkit, "irr_graphql", failing):
+            data = toolkit.collect_session_data("AS64500", 5)
+        self.assertEqual(data["prefixes_v4"], ["203.0.113.0/24"])
 
 
 if __name__ == "__main__":

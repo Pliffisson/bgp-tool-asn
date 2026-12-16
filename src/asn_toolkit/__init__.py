@@ -419,6 +419,22 @@ def irr_prefixes(field_name: str, argument: str, timeout: float) -> tuple[list[s
     return v4, v6
 
 
+def irr_own_as_sets(peer: str, timeout: float) -> list[str]:
+    """AS-SETs hierarquicos do proprio ASN (AS64500:AS-...) que o contem, com a fonte. Falha = lista vazia."""
+    try:
+        data = irr_graphql('{ rpslObjects(members: [%s], objectClass: ["as-set"]) { rpslPk source } }'
+                           % json.dumps(peer), timeout)
+    except ToolError:
+        return []
+    found: list[str] = []
+    for item in data.get("rpslObjects") or []:
+        name = str(item.get("rpslPk") or "").upper()
+        label = f"{name} ({item.get('source')})" if item.get("source") else name
+        if name.startswith(peer + ":") and label not in found:
+            found.append(label)
+    return found
+
+
 def collect_session_data(asn: str, timeout: float, as_set: str | None = None,
                          max_members: int = DEFAULT_MAX_SET_MEMBERS, with_prefixes: bool = True) -> dict[str, Any]:
     """Busca no PeeringDB e no IRR tudo o que a configuracao da sessao precisa."""
@@ -433,10 +449,20 @@ def collect_session_data(asn: str, timeout: float, as_set: str | None = None,
     if pdb is None and not any(w.startswith("PeeringDB") for w in warnings):
         warnings.append(f"{peer} nao tem cadastro no PeeringDB")
 
+    if as_set and re.fullmatch(r"\s*(?:AS)?\d+\s*", as_set, re.I):
+        # Numero de ASN no campo AS-SET: o proprio vizinho equivale a "sem AS-SET".
+        if normalize_asn(as_set.strip()) != peer:
+            raise ToolError(
+                f"{as_set.strip()} e um ASN, nao um AS-SET. Informe o nome do AS-SET (ex.: {peer}:AS-CLIENTES) "
+                f"ou deixe vazio para usar os route objects de {peer}."
+            )
+        warnings.append(f"Campo AS-SET com o proprio ASN: usando os route objects de {peer}")
+        as_set = None
+        pdb = dict(pdb or {}, irr_as_set="")  # ignora tambem o AS-SET do PeeringDB
     if as_set:
         sets = parse_irr_as_sets(as_set)
         if not sets:
-            raise ToolError(f"AS-SET invalido: {as_set}")
+            raise ToolError(f"AS-SET invalido: {as_set}. Use o nome do objeto, ex.: AS-EXEMPLO ou {peer}:AS-CLIENTES")
     else:
         sets = parse_irr_as_sets((pdb or {}).get("irr_as_set"))
 
@@ -494,6 +520,12 @@ def collect_session_data(asn: str, timeout: float, as_set: str | None = None,
     else:
         result["source"] = f"route objects de {peer}"
         result["members"] = [peer]
+        hint = irr_own_as_sets(peer, timeout)
+        if hint:
+            warnings.append(
+                "AS-SET do cliente no IRR que nao esta no PeeringDB: " + ", ".join(hint)
+                + ". Para usar, informe no campo AS-SET."
+            )
         v4, v6 = irr_prefixes("asnPrefixes", f"asns: [{number}]", timeout)
 
     result["prefixes_v4"], result["prefixes_v6"] = v4, v6
