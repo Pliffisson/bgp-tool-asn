@@ -254,9 +254,9 @@ PAGE = r"""<!DOCTYPE html>
 <main>
 <div class="page" id="view-overview">
   <div class="page-head">
-    <div><h1>Visão geral</h1><p id="ov-meta">Carregando o último check…</p></div>
+    <div><h1>Visão geral</h1><p id="ov-meta" class="hidden"></p></div>
     <div class="actions">
-      <button type="button" class="secondary" id="ov-reload">Recarregar</button>
+      <button type="button" class="secondary hidden" id="ov-reload">Recarregar</button>
       <a class="btn hidden" id="ov-report" href="/api/report.md" download>Baixar relatório .md</a>
     </div>
   </div>
@@ -291,14 +291,6 @@ PAGE = r"""<!DOCTYPE html>
       <table><thead><tr id="ai-thead"></tr></thead><tbody id="ai-rows"></tbody></table>
       <p class="table-foot" id="ai-foot"></p>
     </div>
-  </section>
-
-  <section id="ov-empty" class="hidden">
-    <h2>Nenhum check ainda</h2>
-    <p>O painel mostra o resultado do último <code>check-meus-blocos</code>. Nenhum snapshot foi encontrado em <code id="ov-path"></code>.</p>
-    <p>Rode o check dos seus blocos e clique em <b>Recarregar</b>:</p>
-    <pre class="cmd">asn-toolkit check-meus-blocos --config meus-blocos.json</pre>
-    <p class="muted">Se o snapshot fica em outro lugar, inicie o painel com <code>asn-toolkit serve --snapshot CAMINHO</code>.</p>
   </section>
 
   <div id="ov-body" class="hidden">
@@ -763,7 +755,6 @@ PAGE = r"""<!DOCTYPE html>
       overview = await api("/api/overview");
       renderOverview();
     } catch (e) {
-      $("ov-meta").textContent = "Sem dados";
       error($("ov-error"), "Não foi possível ler o snapshot: " + e.message);
     } finally {
       btn.disabled = false;
@@ -772,12 +763,9 @@ PAGE = r"""<!DOCTYPE html>
 
   function renderOverview() {
     const o = overview;
-    show($("ov-empty"), !o.available);
-    show($("ov-body"), o.available);
-    show($("ov-report"), o.available);
+    // Sem snapshot a Visão geral mostra só a consulta de ASN.
+    for (const id of ["ov-body", "ov-report", "ov-reload", "ov-meta"]) show($(id), o.available);
     if (!o.available) {
-      $("ov-path").textContent = o.snapshot_path;
-      $("ov-meta").textContent = "Sem dados";
       show($("ov-stale"), false);
       return;
     }
