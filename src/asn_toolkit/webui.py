@@ -1261,7 +1261,7 @@ PAGE = r"""<!DOCTYPE html>
     return b;
   }
 
-  function renderOverview() {
+  function renderAsOverview() {
     const d = asnInfo, rs = d.routing || {}, out = [];
     const t = d.thresholds;
     for (const v of [4, 6]) {
@@ -1350,7 +1350,7 @@ PAGE = r"""<!DOCTYPE html>
     const overview = asnPanel === "overview";
     show($("as-overview"), overview);
     show($("as-table"), !overview);
-    if (overview) { renderOverview(); return; }
+    if (overview) { renderAsOverview(); return; }
     const t = PANELS[asnPanel];
     $("ai-panel-title").textContent = t.title;
     $("ai-panel-desc").textContent = t.desc || "";
