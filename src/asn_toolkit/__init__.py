@@ -19,11 +19,13 @@ import re
 import socket
 import sys
 import textwrap
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -166,7 +168,7 @@ def fetch_json(url: str, timeout: float) -> HttpResult:
     request = urllib.request.Request(
         url,
         headers={
-            "Accept": "application/json",
+            "Accept": "application/rdap+json, application/json",  # rdap+json: LACNIC/registro.br recusam so JSON
             "User-Agent": "asn-toolkit/1.0 (+https://github.com/local/asn-toolkit)",
         },
     )
@@ -238,11 +240,6 @@ def get_announced_prefixes(asn: str, timeout: float) -> list[str]:
     return sorted({item.get("prefix") for item in prefixes if item.get("prefix")})
 
 
-def get_routing_status(prefix: str, timeout: float) -> dict[str, Any]:
-    result = fetch_json(ripe_url("routing-status", prefix), timeout)
-    return result.data.get("data", {})
-
-
 def get_rpki_validation(prefix: str, origin: str | None, timeout: float) -> dict[str, Any]:
     if not origin:
         return {"status": "unknown", "reason": "origin ausente"}
@@ -282,33 +279,33 @@ def whois_query(host: str, query: str, timeout: float, port: int = 43) -> str:
 
 
 def irr_lookup_route(prefix: str, timeout: float) -> dict[str, Any]:
+    """route/route6 exatos do prefixo em todos os bancos IRR (RADB, TC, LACNIC...), via HTTPS no IRRd da NTT.
+
+    Antes usava whois na porta 43 do RADB, que muitas redes bloqueiam na saida. O pseudo-banco RPKI
+    do IRRd (ROAs) fica de fora: aqui interessa so o route object.
+    """
     network = ipaddress.ip_network(prefix, strict=False)
     object_type = "route6" if network.version == 6 else "route"
-    query = f"-T {object_type} {prefix}\n"
+    fragment = "RPSLRoute6" if network.version == 6 else "RPSLRoute"
+    query = ('{ rpslObjects(objectClass: ["%s"], ipExact: "%s") { source ... on %s { prefix asn descr mntBy } } }'
+             % (object_type, network.with_prefixlen, fragment))
     try:
-        raw = whois_query("whois.radb.net", query, timeout)
-    except OSError as exc:
+        data = irr_graphql(query, timeout)
+    except (ToolError, OSError) as exc:
         return {"status": "unknown", "reason": str(exc), "objects": []}
 
     objects: list[dict[str, str]] = []
-    current: dict[str, str] = {}
-    for line in raw.splitlines():
-        if not line.strip():
-            if current:
-                objects.append(current)
-                current = {}
+    for item in data.get("rpslObjects") or []:
+        if not isinstance(item, dict) or item.get("source") == "RPKI" or item.get("asn") is None:
             continue
-        if line.startswith("%") or ":" not in line:
-            continue
-        key, value = line.split(":", 1)
-        key = key.strip().lower()
-        value = value.strip()
-        if key in {object_type, "origin", "descr", "mnt-by", "source"} and key not in current:
-            current[key] = value
-    if current:
-        objects.append(current)
-
-    origins = sorted({normalize_asn(item["origin"]) for item in objects if item.get("origin")})
+        objects.append({
+            object_type: str(item.get("prefix") or network.with_prefixlen),
+            "origin": f"AS{item['asn']}",
+            "descr": str((item.get("descr") or [""])[0]),
+            "mnt-by": str((item.get("mntBy") or [""])[0]),
+            "source": str(item.get("source") or ""),
+        })
+    origins = sorted({normalize_asn(item["origin"]) for item in objects})
     return {"status": "found" if objects else "not_found", "type": object_type, "origins": origins, "objects": objects}
 
 
@@ -349,7 +346,12 @@ def rdap_lookup(resource: str, timeout: float) -> dict[str, Any]:
 def peeringdb_net(asn: str, timeout: float) -> dict[str, Any] | None:
     clean = normalize_asn(asn).removeprefix("AS")
     url = "https://www.peeringdb.com/api/net?" + urllib.parse.urlencode({"asn": clean})
-    data = fetch_json(url, timeout).data.get("data", [])
+    try:
+        data = fetch_json(url, timeout).data.get("data", [])
+    except ToolError as exc:
+        if "HTTP 404" in str(exc):  # o PeeringDB responde 404 para ASN sem cadastro
+            return None
+        raise
     return data[0] if data else None
 
 
@@ -418,8 +420,123 @@ def irr_prefixes(field_name: str, argument: str, timeout: float) -> tuple[list[s
     return v4, v6
 
 
+# Fontes que conferem quem e dono do bloco antes de aceitar o route object:
+# RIRs, o IRR do Registro.br e os objetos que o IRRd gera a partir das ROAs (RPKI).
+# RADB, TC, ALTDB e afins aceitam registro de qualquer cliente pagante/membro.
+IRR_AUTHORITATIVE = {"RPKI", "LACNIC", "REGISTROBR", "RIPE", "ARIN", "APNIC", "AFRINIC"}
+
+
+def irr_route_sources(asns: list[str], timeout: float) -> dict[str, dict[str, Any]]:
+    """{prefixo: {"sources": [...], "rpki": "valid|not_found|..."}} dos route objects dos ASNs.
+
+    O IRRd da NTT ja esconde route objects RPKI invalidos; o que sobra e valido
+    (bate com uma ROA) ou not_found (nao ha ROA para o bloco).
+    """
+    numbers = [a[2:] for a in asns if re.fullmatch(r"AS\d{1,10}", a)]
+    if not numbers:
+        return {}
+    data = irr_graphql(
+        '{ rpslObjects(asn: [%s], objectClass: ["route", "route6"]) { source '
+        "... on RPSLRoute { prefix rpkiStatus } ... on RPSLRoute6 { prefix rpkiStatus } } }"
+        % ", ".join(numbers), timeout,
+    )
+    out: dict[str, dict[str, Any]] = {}
+    for item in data.get("rpslObjects") or []:
+        prefix = str(item.get("prefix") or "")
+        if not prefix:
+            continue
+        entry = out.setdefault(prefix, {"sources": set(), "rpki": "not_found"})
+        entry["sources"].add(str(item.get("source") or "?").upper())
+        if item.get("rpkiStatus") == "valid":
+            entry["rpki"] = "valid"
+    return {p: {"sources": sorted(e["sources"]), "rpki": e["rpki"]} for p, e in out.items()}
+
+
+def irr_source_report(prefixes: list[str], members: list[str], timeout: float,
+                      warnings: list[str]) -> dict[str, Any]:
+    """Fonte e RPKI de cada prefixo aceito, e os que so dependem de IRR nao autoritativo sem ROA."""
+    try:
+        routes = irr_route_sources(members, timeout)
+    except ToolError as exc:
+        warnings.append(f"Fontes dos route objects indisponiveis: {exc}")
+        return {"prefix_sources": {}, "source_counts": {}, "weak_prefixes": []}
+    sources: dict[str, list[str]] = {}
+    counts: dict[str, int] = {}
+    weak: list[str] = []
+    for prefix in prefixes:
+        info = routes.get(prefix)
+        if not info:
+            continue
+        sources[prefix] = info["sources"]
+        for name in info["sources"]:
+            counts[name] = counts.get(name, 0) + 1
+        if info["rpki"] != "valid" and not IRR_AUTHORITATIVE & set(info["sources"]):
+            weak.append(prefix)
+    if weak:
+        names = sorted({n for p in weak for n in sources[p]})
+        sample = ", ".join(weak[:5]) + (f" e mais {len(weak) - 5}" if len(weak) > 5 else "")
+        warnings.append(
+            f"{len(weak)} prefixo(s) so em {'/'.join(names)} e sem ROA: {sample}. Continuam aceitos, mas "
+            "essas fontes nao conferem o dono do bloco; peca ao cliente para criar a ROA no RPKI"
+        )
+    return {
+        "prefix_sources": sources,
+        "source_counts": dict(sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))),
+        "weak_prefixes": weak,
+    }
+
+
+def irr_own_as_sets(peer: str, timeout: float) -> list[str]:
+    """AS-SETs hierarquicos do proprio ASN (AS64500:AS-...) que o contem, com a fonte. Falha = lista vazia."""
+    try:
+        data = irr_graphql('{ rpslObjects(members: [%s], objectClass: ["as-set"]) { rpslPk source } }'
+                           % json.dumps(peer), timeout)
+    except ToolError:
+        return []
+    found: list[str] = []
+    for item in data.get("rpslObjects") or []:
+        name = str(item.get("rpslPk") or "").upper()
+        label = f"{name} ({item.get('source')})" if item.get("source") else name
+        if name.startswith(peer + ":") and label not in found:
+            found.append(label)
+    return found
+
+
+def irr_as_set_details(peer: str, timeout: float, names: list[str] | None = None) -> list[dict[str, Any]]:
+    """AS-SETs no IRR com fonte e membros (recursivo).
+
+    Sem `names`: os AS-SETs hierarquicos do proprio ASN (AS64500:AS-...) que o contem.
+    """
+    if names:
+        query = '{ rpslObjects(rpslPk: %s, objectClass: ["as-set"]) { rpslPk source } }' % json.dumps(names)
+    else:
+        query = '{ rpslObjects(members: [%s], objectClass: ["as-set"]) { rpslPk source } }' % json.dumps(peer)
+    data = irr_graphql(query, timeout)
+    sources: dict[str, list[str]] = {}
+    for item in data.get("rpslObjects") or []:
+        name = str(item.get("rpslPk") or "").upper()
+        if name in (names or []) or (not names and name.startswith(peer + ":")):
+            src = str(item.get("source") or "").upper()
+            sources.setdefault(name, [])
+            if src and src not in sources[name]:
+                sources[name].append(src)
+    if not sources:
+        return []
+    data = irr_graphql("{ recursiveSetMembers(setNames: %s) { rpslPk members } }" % json.dumps(sorted(sources)),
+                       timeout)
+    members = {
+        str(item.get("rpslPk") or "").upper(): sorted(
+            {str(m).upper() for m in item.get("members") or [] if re.fullmatch(r"AS\d+", str(m), re.I)},
+            key=lambda value: int(value[2:]))
+        for item in data.get("recursiveSetMembers") or []
+    }
+    return [{"name": name, "sources": sorted(sources[name]), "members": members.get(name, [])}
+            for name in sorted(sources)]
+
+
 def collect_session_data(asn: str, timeout: float, as_set: str | None = None,
-                         max_members: int = DEFAULT_MAX_SET_MEMBERS, with_prefixes: bool = True) -> dict[str, Any]:
+                         max_members: int = DEFAULT_MAX_SET_MEMBERS, with_prefixes: bool = True,
+                         extra_sets: list[str] | None = None) -> dict[str, Any]:
     """Busca no PeeringDB e no IRR tudo o que a configuracao da sessao precisa."""
     peer = normalize_asn(asn)
     number = int(peer[2:])
@@ -432,12 +549,24 @@ def collect_session_data(asn: str, timeout: float, as_set: str | None = None,
     if pdb is None and not any(w.startswith("PeeringDB") for w in warnings):
         warnings.append(f"{peer} nao tem cadastro no PeeringDB")
 
+    if as_set and re.fullmatch(r"\s*(?:AS)?\d+\s*", as_set, re.I):
+        # Numero de ASN no campo AS-SET: o proprio vizinho equivale a "sem AS-SET".
+        if normalize_asn(as_set.strip()) != peer:
+            raise ToolError(
+                f"{as_set.strip()} e um ASN, nao um AS-SET. Informe o nome do AS-SET (ex.: {peer}:AS-CLIENTES) "
+                f"ou deixe vazio para usar os route objects de {peer}."
+            )
+        warnings.append(f"Campo AS-SET com o proprio ASN: usando os route objects de {peer}")
+        as_set = None
+        pdb = dict(pdb or {}, irr_as_set="")  # ignora tambem o AS-SET do PeeringDB
     if as_set:
         sets = parse_irr_as_sets(as_set)
         if not sets:
-            raise ToolError(f"AS-SET invalido: {as_set}")
+            raise ToolError(f"AS-SET invalido: {as_set}. Use o nome do objeto, ex.: AS-EXEMPLO ou {peer}:AS-CLIENTES")
     else:
         sets = parse_irr_as_sets((pdb or {}).get("irr_as_set"))
+        # Consulta de ASN: soma os AS-SETs do proprio ASN que estao no IRR.
+        sets += [name for name in extra_sets or [] if name not in sets]
 
     result: dict[str, Any] = {
         "asn": peer,
@@ -450,7 +579,8 @@ def collect_session_data(asn: str, timeout: float, as_set: str | None = None,
         "too_large": False,
         "peeringdb": {
             key: (pdb or {}).get(key)
-            for key in ("info_prefixes4", "info_prefixes6", "info_type", "policy_general", "irr_as_set", "website")
+            for key in ("id", "info_prefixes4", "info_prefixes6", "info_type", "policy_general", "irr_as_set",
+                        "website")
         },
         "warnings": warnings,
     }
@@ -492,11 +622,19 @@ def collect_session_data(asn: str, timeout: float, as_set: str | None = None,
     else:
         result["source"] = f"route objects de {peer}"
         result["members"] = [peer]
+        hint = irr_own_as_sets(peer, timeout)
+        if hint:
+            warnings.append(
+                "AS-SET do cliente no IRR que nao esta no PeeringDB: " + ", ".join(hint)
+                + ". Para usar, informe no campo AS-SET."
+            )
         v4, v6 = irr_prefixes("asnPrefixes", f"asns: [{number}]", timeout)
 
     result["prefixes_v4"], result["prefixes_v6"] = v4, v6
     if not v4 and not v6:
         warnings.append("Nenhum route/route6 encontrado no IRR: o cliente precisa registrar os prefixos antes")
+    else:
+        result.update(irr_source_report(v4 + v6, result["members"], timeout, warnings))
     return result
 
 
@@ -1007,6 +1145,11 @@ def write_report(path: str, snapshot: dict[str, Any], diff: list[str]) -> None:
     directory = os.path.dirname(path)
     if directory:
         os.makedirs(directory, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as file:
+        file.write(render_report(snapshot, diff))
+
+
+def render_report(snapshot: dict[str, Any], diff: list[str]) -> str:
     lines = [
         "# ASN Toolkit Report",
         "",
@@ -1033,8 +1176,7 @@ def write_report(path: str, snapshot: dict[str, Any], diff: list[str]) -> None:
     if diff:
         lines.extend(["", "## Diff", ""])
         lines.extend(f"- {item}" for item in diff)
-    with open(path, "w", encoding="utf-8") as file:
-        file.write("\n".join(lines) + "\n")
+    return "\n".join(lines) + "\n"
 
 
 def write_html_report(path: str, snapshot: dict[str, Any], diff: list[str]) -> None:
@@ -1110,6 +1252,10 @@ def print_only_changes(diff: list[str], use_color: bool) -> None:
 
 
 def format_alerts(alerts: list[str]) -> str:
+    return "; ".join(alert_labels(alerts))
+
+
+def alert_labels(alerts: list[str]) -> list[str]:
     labels: list[str] = []
     for alert in alerts:
         if alert.startswith("origin_ripe_stat_diferente:"):
@@ -1128,7 +1274,7 @@ def format_alerts(alerts: list[str]) -> str:
             labels.append("upstream esperado ausente (" + alert.split(":", 1)[1].replace(",", ", ") + ")")
         else:
             labels.append(alert)
-    return "; ".join(labels)
+    return labels
 
 
 def serialize_batch_result(item: dict[str, Any]) -> dict[str, Any]:
@@ -1253,14 +1399,15 @@ def cmd_rdap(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_doctor(args: argparse.Namespace) -> int:
+def run_doctor(timeout: float, ixbr: str) -> tuple[bool, list[list[str]]]:
+    """Testa cada fonte externa. Linhas: [fonte, OK|FALHA, tempo, detalhe]."""
     checks = [
-        ("RIPEstat", lambda: get_prefix_overview("8.8.8.0/24", args.timeout)),
-        ("RIPEstat RPKI", lambda: get_rpki_validation("8.8.8.0/24", "AS15169", args.timeout)),
-        ("PeeringDB", lambda: peeringdb_net("AS15169", args.timeout)),
-        ("RDAP", lambda: rdap_lookup("AS15169", args.timeout)),
-        ("IX.br", lambda: ix_br_participants(args.ixbr, args.timeout)),
-        ("RADb IRR", lambda: irr_lookup_route("8.8.8.0/24", args.timeout)),
+        ("RIPEstat", lambda: get_prefix_overview("8.8.8.0/24", timeout)),
+        ("RIPEstat RPKI", lambda: get_rpki_validation("8.8.8.0/24", "AS15169", timeout)),
+        ("PeeringDB", lambda: peeringdb_net("AS15169", timeout)),
+        ("RDAP", lambda: rdap_lookup("AS15169", timeout)),
+        ("IX.br", lambda: ix_br_participants(ixbr, timeout)),
+        ("IRR (NTT)", lambda: irr_lookup_route("8.8.8.0/24", timeout)),
     ]
     rows: list[list[str]] = []
     ok = True
@@ -1284,6 +1431,11 @@ def cmd_doctor(args: argparse.Namespace) -> int:
             ok = False
             elapsed = time.monotonic() - started
             rows.append([name, "FALHA", f"{elapsed:.2f}s", str(exc)])
+    return ok, rows
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    ok, rows = run_doctor(args.timeout, args.ixbr)
     if args.json:
         print_json({"ok": ok, "checks": [{"name": row[0], "status": row[1], "time": row[2], "detail": row[3]} for row in rows]})
     else:
@@ -1388,6 +1540,9 @@ def build_spec(payload: dict[str, Any], data: dict[str, Any] | None,
         role_policies=str(payload.get("role_policies") or "auto"),
         profile=profile if str(payload.get("vendor") or "") == "junos" else None,
         community_id=number("community_id"),
+        blackhole=payload.get("blackhole", True) not in (False, "false", "0", 0),
+        cone_asns=[int(m[2:]) for m in (str(x).upper() for x in data.get("members") or [])
+                   if re.fullmatch(r"AS\d{1,10}", m)],
     )
 
 
@@ -1425,6 +1580,7 @@ def cmd_gen_config(args: argparse.Namespace) -> int:
         "short_name": args.short_name,
         "role_policies": args.role_policies,
         "community_id": args.community_id,
+        "blackhole": not args.no_blackhole,
     }
     try:
         profile = perfil.Profile.load(args.profile) if args.profile else None
@@ -1470,14 +1626,19 @@ class WebHandler(BaseHTTPRequestHandler):
     timeout_seconds = 12.0
     max_members = DEFAULT_MAX_SET_MEMBERS
     profile: "perfil.Profile | None" = None
+    snapshot_path = ".asn-toolkit-last.json"
+    doctor_ixbr = "sp"
     MAX_BODY = 8 * 1024 * 1024
 
     def log_message(self, fmt: str, *values: Any) -> None:
         sys.stderr.write("%s %s\n" % (self.address_string(), fmt % values))
 
-    def send_body(self, status: int, body: bytes, content_type: str) -> None:
+    def send_body(self, status: int, body: bytes, content_type: str,
+                  headers: dict[str, str] | None = None) -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
@@ -1502,7 +1663,33 @@ class WebHandler(BaseHTTPRequestHandler):
                 "session_types": bgpgen.SESSION_TYPES,
                 "export_modes": bgpgen.EXPORT_MODES,
                 "profile": profile_summary(self.profile),
+                "version": package_version(),
+                "transit_asns": bgpgen.TRANSIT_ASNS,
+                "max_cone_asns": bgpgen.MAX_CONE_ASNS,
             })
+        elif path == "/api/overview":
+            self.send_json(200, api_overview(self.snapshot_path))
+        elif path == "/api/dashboard":
+            query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            asn = (query.get("asn") or [""])[0].strip()
+            if not asn and self.profile is not None:
+                asn = str(self.profile.local_asn)
+            if not asn:
+                self.send_json(200, {"available": False, "reason": "sem perfil do roteador; informe um ASN"})
+                return
+            try:
+                data = cached_dashboard(asn, self.timeout_seconds, self.max_members,
+                                        refresh=(query.get("refresh") or [""])[0] == "1")
+                self.send_json(200, apply_accepted_no_roa(data, self.profile))
+            except ToolError as exc:
+                self.send_json(400, {"error": str(exc)})
+        elif path == "/api/report.md":
+            snapshot = load_snapshot(self.snapshot_path)
+            if not snapshot or not isinstance(snapshot.get("results"), list):
+                self.send_json(404, {"error": "snapshot nao encontrado"})
+                return
+            self.send_body(200, render_report(snapshot, []).encode(), "text/markdown; charset=utf-8",
+                           {"Content-Disposition": 'attachment; filename="asn-toolkit-relatorio.md"'})
         else:
             self.send_json(404, {"error": "nao encontrado"})
 
@@ -1519,16 +1706,431 @@ class WebHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802
         path = urllib.parse.urlsplit(self.path).path
+        if path == "/api/doctor":  # sem corpo: so testa as fontes externas
+            ok, rows = run_doctor(self.timeout_seconds, self.doctor_ixbr)
+            self.send_json(200, {"ok": ok, "checks": [
+                {"name": r[0], "ok": r[1] == "OK", "time": r[2], "detail": r[3]} for r in rows]})
+            return
         try:
             payload = self.read_payload()
             if path == "/api/lookup":
                 self.send_json(200, api_lookup(payload, self.timeout_seconds, self.max_members))
+            elif path == "/api/asn":
+                self.send_json(200, api_asn_info(payload, self.timeout_seconds, self.max_members))
+            elif path == "/api/asn/detail":
+                self.send_json(200, cached_asn_detail(payload, self.timeout_seconds))
             elif path == "/api/generate":
                 self.send_json(200, api_generate(payload, self.profile if payload.get("use_profile") else None))
             else:
                 self.send_json(404, {"error": "nao encontrado"})
         except (ToolError, bgpgen.SpecError, json.JSONDecodeError, ValueError) as exc:
             self.send_json(400, {"error": str(exc)})
+
+
+def package_version() -> str | None:
+    try:
+        from importlib.metadata import PackageNotFoundError, version
+        return version("asn-toolkit")
+    except (ImportError, PackageNotFoundError):
+        return None
+
+
+def api_overview(snapshot_path: str) -> dict[str, Any]:
+    """Resumo do ultimo check-meus-blocos para o painel. Nao consulta a rede."""
+    snapshot = load_snapshot(snapshot_path)
+    if not snapshot or not isinstance(snapshot.get("results"), list):
+        return {"available": False, "snapshot_path": snapshot_path}
+    rows: list[dict[str, Any]] = []
+    for item in snapshot["results"]:
+        if not isinstance(item, dict):
+            continue
+        entry = item.get("entry") if isinstance(item.get("entry"), dict) else {}
+        if item.get("error"):
+            rows.append({"prefix": str(entry.get("prefix") or "-"), "name": str(entry.get("name") or ""),
+                         "severity": "error", "error": str(item["error"])})
+            continue
+        visibility = item.get("upstream_visibility")
+        pairs = [(str(asn), count) for asn, count in (visibility.items() if isinstance(visibility, dict) else [])
+                 if isinstance(count, int)]
+        top = sorted(pairs, key=lambda pair: (-pair[1], pair[0]))
+        alerts = [str(a) for a in item.get("alerts") or []]
+        rows.append({
+            "prefix": str(item.get("prefix") or "-"),
+            "name": str(entry.get("name") or ""),
+            "origin": item.get("expected_origin"),
+            "origins": item.get("origins") or [],
+            "rpki": str(item.get("rpki_status") or "unknown"),
+            "irr": str(item.get("irr_status") or "unknown"),
+            "severity": str(item.get("severity") or "ok"),
+            "alerts": alert_labels(alerts),
+            "upstream_alert": any(a.startswith(("upstream_inesperado:", "upstream_esperado_ausente:"))
+                                  for a in alerts),
+            "upstreams": [[asn, count] for asn, count in top],
+        })
+    family = Counter()
+    for row in rows:
+        try:
+            family[ipaddress.ip_network(row["prefix"], strict=False).version] += 1
+        except ValueError:
+            pass
+    return {
+        "available": True,
+        "snapshot_path": snapshot_path,
+        "generated_at": snapshot.get("generated_at"),
+        "config": snapshot.get("config"),
+        "ipv4": family[4],
+        "ipv6": family[6],
+        "upstreams": sorted({asn for row in rows for asn, _ in row.get("upstreams", [])}),
+        "results": rows,
+    }
+
+
+def rdap_summary(data: dict[str, Any]) -> dict[str, Any]:
+    """Campos uteis de uma resposta RDAP de autnum (dono, pais, datas)."""
+    def vcard_name(entity: dict[str, Any]) -> str:
+        vcard = entity.get("vcardArray")
+        if isinstance(vcard, list) and len(vcard) > 1 and isinstance(vcard[1], list):
+            for item in vcard[1]:
+                if isinstance(item, list) and len(item) > 3 and item[0] == "fn":
+                    return str(item[3])
+        return ""
+
+    owner = ""
+    for entity in data.get("entities") or []:
+        if isinstance(entity, dict) and "registrant" in (entity.get("roles") or []):
+            owner = vcard_name(entity)
+            if owner:
+                break
+    events = {str(e.get("eventAction")): str(e.get("eventDate", ""))[:10]
+              for e in data.get("events") or [] if isinstance(e, dict)}
+    return {
+        "handle": str(data.get("handle") or ""),
+        "name": str(data.get("name") or ""),
+        "owner": owner,
+        "country": str(data.get("country") or ""),
+        "registered": events.get("registration", ""),
+        "changed": events.get("last changed", ""),
+    }
+
+
+ASN_INFO_MAX_LIST = 5000  # itens por lista enviados ao navegador
+# Consultas por prefixo (RPKI e visibilidade no RIPEstat) e nomes de vizinhos:
+# acima disso a pagina so mostra a lista, sem o detalhe (ASN de operadora).
+ASN_INFO_MAX_DETAIL = 120
+ASN_INFO_MAX_NAMES = 60
+# Visibilidade de um prefixo = fracao dos pares full table do RIS que o veem.
+VISIBILITY_GLOBAL = 90.0
+VISIBILITY_LOW = 10.0
+
+
+def get_asn_neighbours(asn: str, timeout: float) -> list[dict[str, Any]]:
+    """Vizinhos vistos no RIS: left = operadora (mais perto do coletor), right = cliente."""
+    data = fetch_json(ripe_url("asn-neighbours", asn), timeout).data.get("data", {})
+    kinds = {"left": "provider", "right": "customer"}
+    out = []
+    for item in data.get("neighbours") or []:
+        try:
+            number = int(item.get("asn"))
+        except (TypeError, ValueError):
+            continue
+        out.append({"asn": f"AS{number}", "type": kinds.get(str(item.get("type")), "uncertain"),
+                    "v4": int(item.get("v4_peers") or 0), "v6": int(item.get("v6_peers") or 0),
+                    "power": int(item.get("power") or 0)})
+    return sorted(out, key=lambda x: (-x["power"], int(x["asn"][2:])))
+
+
+def get_routing_status(asn: str, timeout: float) -> dict[str, Any]:
+    data = fetch_json(ripe_url("routing-status", asn), timeout).data.get("data", {})
+    space = data.get("announced_space") or {}
+    vis = data.get("visibility") or {}
+
+    def ratio(family: str) -> float | None:
+        item = vis.get(family) or {}
+        total = item.get("total_ris_peers") or 0
+        return round(100.0 * (item.get("ris_peers_seeing") or 0) / total, 1) if total else None
+
+    return {
+        "first_seen": ((data.get("first_seen") or {}).get("time") or "")[:10],
+        "ips_v4": int((space.get("v4") or {}).get("ips") or 0),
+        "s48_v6": int((space.get("v6") or {}).get("48s") or 0),
+        "visibility_v4": ratio("v4"),
+        "visibility_v6": ratio("v6"),
+    }
+
+
+def get_as_holder(asn: str, timeout: float) -> str:
+    return str(fetch_json(ripe_url("as-overview", asn), timeout).data.get("data", {}).get("holder") or "")
+
+
+def get_prefix_visibility(prefix: str, timeout: float) -> float | None:
+    """% dos pares full table do RIS que veem o prefixo."""
+    data = fetch_json(ripe_url("visibility", prefix), timeout).data.get("data", {})
+    family = "ipv6" if ":" in prefix else "ipv4"
+    total = missing = 0
+    for item in data.get("visibilities") or []:
+        total += int(item.get(f"{family}_full_table_peer_count") or 0)
+        missing += len(item.get(f"{family}_full_table_peers_not_seeing") or [])
+    return round(100.0 * (total - missing) / total, 1) if total else None
+
+
+def peeringdb_facilities(net_id: int, timeout: float) -> list[dict[str, Any]]:
+    url = "https://www.peeringdb.com/api/netfac?" + urllib.parse.urlencode({"net_id": net_id})
+    rows = fetch_json(url, timeout).data.get("data", [])
+    return sorted(({"name": str(x.get("name") or ""), "city": str(x.get("city") or ""),
+                    "country": str(x.get("country") or "")} for x in rows if isinstance(x, dict)),
+                  key=lambda x: (x["country"], x["city"], x["name"].lower()))
+
+
+def rpki_validate_many(prefixes: list[str], origin: int, timeout: float) -> dict[str, str]:
+    """Validacao de origem (RFC 6811) com as ROAs que o IRRd da NTT publica como fonte RPKI.
+
+    Uma consulta GraphQL para varios prefixos (aliases), em vez de uma por prefixo no RIPEstat.
+    """
+    out: dict[str, str] = {}
+    for start in range(0, len(prefixes), 50):
+        chunk = prefixes[start:start + 50]
+        query = "{ " + " ".join(
+            'p%d: rpslObjects(ipLessSpecific: %s, sources: ["RPKI"]) '
+            "{ ... on RPSLRoute { asn rpkiMaxLength prefixLength } "
+            "... on RPSLRoute6 { asn rpkiMaxLength prefixLength } }" % (i, json.dumps(p))
+            for i, p in enumerate(chunk)) + " }"
+        data = irr_graphql(query, timeout)
+        for i, prefix in enumerate(chunk):
+            length = ipaddress.ip_network(prefix, strict=False).prefixlen
+            roas = [r for r in data.get(f"p{i}") or [] if r.get("asn") is not None]
+            if not roas:
+                out[prefix] = "unknown"
+            elif any(int(r["asn"]) == origin and origin != 0
+                     and length <= int(r.get("rpkiMaxLength") or r.get("prefixLength") or 0) for r in roas):
+                out[prefix] = "valid"
+            else:
+                out[prefix] = "invalid"
+    return out
+
+
+def is_bogon_prefix(prefix: str) -> bool:
+    try:
+        network = ipaddress.ip_network(prefix, strict=False)
+    except ValueError:
+        return False
+    source = bgpgen.BOGONS_V4 if network.version == 4 else bgpgen.BOGONS_V6
+    return any(network.overlaps(ipaddress.ip_network(b)) for b in source)
+
+
+
+def api_asn_info(payload: dict[str, Any], timeout: float, max_members: int) -> dict[str, Any]:
+    """Tudo sobre um ASN para o painel: IRR, anuncios (RIPEstat), PeeringDB e RDAP."""
+    raw = str(payload.get("asn") or "").strip()
+    if not re.fullmatch(r"(?:AS)?\d{1,10}", raw, re.I):
+        raise ToolError("Informe um ASN, ex: AS64500")
+    asn = normalize_asn(raw)
+    number = int(asn[2:])
+    warnings: list[str] = []
+
+    def guarded(label: str, fn: Any, default: Any) -> Any:
+        try:
+            return fn()
+        except (ToolError, OSError, ValueError) as exc:
+            if "HTTP 404" in str(exc):
+                warnings.append(f"{label}: nada encontrado para {asn}")
+            else:
+                warnings.append(f"{label} indisponivel: {exc}")
+            return default
+
+    # AS-SETs do ASN no IRR (nem sempre o do PeeringDB e o unico ou o mais completo).
+    irr_sets = guarded("IRR (AS-SETs)", lambda: irr_as_set_details(asn, timeout), [])
+    with ThreadPoolExecutor(max_workers=7) as pool:
+        f_nb = pool.submit(guarded, "RIPEstat (vizinhos)", lambda: get_asn_neighbours(asn, timeout), [])
+        f_rs = pool.submit(guarded, "RIPEstat (visibilidade)", lambda: get_routing_status(asn, timeout), {})
+        f_irr = pool.submit(guarded, "IRR", lambda: collect_session_data(
+            asn, timeout, max_members=max_members, extra_sets=[x["name"] for x in irr_sets]), None)
+        f_own = pool.submit(guarded, "IRR (route objects)",
+                            lambda: irr_prefixes("asnPrefixes", f"asns: [{number}]", timeout), ([], []))
+        # announced-prefixes do RIPEstat e lento para ASNs grandes: espera mais que o timeout padrao.
+        f_ann = pool.submit(guarded, "RIPEstat", lambda: get_announced_prefixes(asn, max(timeout, 30.0)), [])
+        f_rdap = pool.submit(guarded, "RDAP", lambda: rdap_summary(rdap_lookup(asn, timeout)), {})
+        f_src = pool.submit(guarded, "IRR (fontes)", lambda: irr_route_sources([asn], timeout), {})
+        irr, (own_v4, own_v6), announced, rdap = f_irr.result(), f_own.result(), f_ann.result(), f_rdap.result()
+        route_sources = f_src.result()
+        neighbours, routing = f_nb.result(), f_rs.result()
+
+    irr = irr or {"name": "", "as_sets": [], "members": [], "prefixes_v4": [], "prefixes_v6": [],
+                  "too_large": False, "source": "", "peeringdb": {}, "warnings": []}
+    warnings = irr.get("warnings", []) + warnings
+    pdb = irr.get("peeringdb") or {}
+    ixs: list[dict[str, Any]] = []
+    if pdb.get("id"):
+        lans = guarded("PeeringDB (IXs)", lambda: peeringdb_ix_lans(int(pdb["id"]), timeout), [])
+        ixs = sorted(({"name": str(x.get("name") or ""), "ipv4": x.get("ipaddr4") or "", "ipv6": x.get("ipaddr6") or "",
+                       "speed": int(x.get("speed") or 0), "rs_peer": bool(x.get("is_rs_peer"))}
+                      for x in lans if isinstance(x, dict)), key=lambda x: x["name"].lower())
+
+    if pdb.get("id"):
+        facilities = guarded("PeeringDB (facilidades)", lambda: peeringdb_facilities(int(pdb["id"]), timeout), [])
+    else:
+        facilities = []
+    detail = announced[:ASN_INFO_MAX_DETAIL]
+    rpki = guarded("RPKI (ROAs)", lambda: rpki_validate_many(detail, number, timeout), {}) if detail else {}
+
+    own = set(own_v4) | set(own_v6)
+    cone_set = set(irr.get("prefixes_v4") or []) | set(irr.get("prefixes_v6") or [])
+    registered = own | cone_set
+    announced_rows = [{"prefix": p, "in_irr": p in registered} for p in announced]
+    announced_set = set(announced)
+    own_rows = []
+    for p in own_v4 + own_v6:
+        info = route_sources.get(p) or {"sources": [], "rpki": ""}
+        own_rows.append({
+            "prefix": p, "announced": p in announced_set, "sources": info["sources"], "rpki": info["rpki"],
+            "weak": bool(info["sources"]) and info["rpki"] != "valid"
+            and not IRR_AUTHORITATIVE & set(info["sources"]),
+        })
+
+    def capped(items: list[Any]) -> list[Any]:
+        return items[:ASN_INFO_MAX_LIST]
+
+    pdb_sets = parse_irr_as_sets(pdb.get("irr_as_set"))
+    details = {x["name"]: x for x in irr_sets}
+    missing = [name for name in pdb_sets if name not in details]
+    if missing and not irr.get("too_large"):
+        for item in guarded("IRR (AS-SET do PeeringDB)", lambda: irr_as_set_details(asn, timeout, missing), []):
+            details[item["name"]] = item
+    set_rows = [{"name": name, "sources": (details.get(name) or {}).get("sources") or [],
+                 "members_total": len((details.get(name) or {}).get("members") or []) if name in details else None,
+                 "peeringdb": name in pdb_sets}
+                for name in irr.get("as_sets") or []]
+    others = [x for x in irr_sets if x["name"] not in pdb_sets]
+    if pdb_sets and others and all(n in details for n in pdb_sets):
+        pdb_total = sum(len((details.get(n) or {}).get("members") or []) for n in pdb_sets if n in details)
+        bigger = [x for x in others if len(x["members"]) > pdb_total]
+        if bigger:
+            warnings.append(
+                f"PeeringDB aponta {', '.join(pdb_sets)}, mas no IRR "
+                + ", ".join(f"{x['name']} tem {len(x['members'])} ASNs" for x in bigger)
+                + ": operadora que monta o filtro pelo PeeringDB nao ve esses ASNs"
+            )
+    in_sets = {m: [x["name"] for x in irr_sets if m in x["members"]] for m in irr.get("members") or []}
+    member_rows = [{"asn": m, "sets": in_sets.get(m) or []} for m in irr.get("members") or []]
+
+    family = lambda items, v: sum(1 for p in items if (":" in p) == (v == 6))  # noqa: E731
+    # So o que e do proprio ASN: o aviso de fonte fraca do cone (prefixos de clientes do AS-SET) e do gerador.
+    warnings = [w for w in warnings if "Continuam aceitos, mas essas fontes" not in w]
+    weak_rows = [row for row in own_rows if row["weak"]]
+    weak = {row["prefix"] for row in weak_rows}
+    if weak_rows:
+        warnings.append(own_weak_warning(asn, weak_rows))
+    prefix_rows = []
+    for p in announced:
+        # A visibilidade chega depois, por /api/asn/detail.
+        prefix_rows.append({"prefix": p, "rpki": rpki.get(p, ""), "route_object": p in own,
+                            "in_irr": p in registered, "bogon": is_bogon_prefix(p)})
+    for n in neighbours:
+        n["name"] = ""
+    return {
+        "asn": asn,
+        "name": irr.get("name") or rdap.get("name") or "",
+        "peeringdb": {k: pdb.get(k) for k in ("info_type", "policy_general", "website",
+                                               "info_prefixes4", "info_prefixes6") if pdb.get(k)},
+        "rdap": rdap,
+        "as_sets": irr.get("as_sets") or [],
+        "as_set_rows": set_rows,
+        "members": capped(irr.get("members") or []),
+        "member_rows": capped(member_rows),
+        "members_total": len(irr.get("members") or []),
+        "too_large": bool(irr.get("too_large")),
+        "cone_v4": len(irr.get("prefixes_v4") or []),
+        "cone_v6": len(irr.get("prefixes_v6") or []),
+        "cone": capped((irr.get("prefixes_v4") or []) + (irr.get("prefixes_v6") or [])),
+        "own_v4": len(own_v4),
+        "own_v6": len(own_v6),
+        "route_objects": capped(own_rows),
+        "announced_v4": family(announced, 4),
+        "announced_v6": family(announced, 6),
+        "announced": capped(announced_rows),
+        "announced_without_irr": sum(1 for row in announced_rows if not row["in_irr"]),
+        "ixs": ixs,
+        "facilities": facilities,
+        "neighbours": capped(neighbours),
+        "prefix_rows": capped(prefix_rows),
+        "weak_irr": sorted(weak),
+        "routing": routing,
+        "detail_limit": ASN_INFO_MAX_DETAIL,
+        "thresholds": {"global": VISIBILITY_GLOBAL, "low": VISIBILITY_LOW},
+        "max_list": ASN_INFO_MAX_LIST,
+        "warnings": warnings,
+    }
+
+
+def own_weak_warning(asn: str, rows: list[dict[str, Any]]) -> str:
+    names = sorted({n for row in rows for n in row["sources"]})
+    sample = ", ".join(row["prefix"] for row in rows[:5]) + (f" e mais {len(rows) - 5}" if len(rows) > 5 else "")
+    return (f"{len(rows)} route object(s) de {asn} so em {'/'.join(names)} e sem ROA: {sample}. "
+            "Essas fontes nao conferem o dono do bloco; crie a ROA no RPKI")
+
+
+def apply_accepted_no_roa(data: dict[str, Any], profile: "perfil.Profile | None") -> dict[str, Any]:
+    """No painel do proprio AS, marca os prefixos sem ROA aceitos no perfil e tira o alerta deles."""
+    accepted = profile.accepted_no_roa if profile is not None else {}
+    if not accepted or data.get("asn") != f"AS{profile.local_asn}" or not isinstance(data.get("info"), dict):
+        return data
+    data = json.loads(json.dumps(data))  # nao mexe no objeto que esta em cache
+    info = data["info"]
+    for row in info.get("route_objects") or []:
+        if row["prefix"] in accepted:
+            row["accepted"] = accepted[row["prefix"]]
+    for row in info.get("prefix_rows") or []:
+        if row["prefix"] in accepted:
+            row["accepted"] = accepted[row["prefix"]]
+    info["weak_irr"] = [p for p in info.get("weak_irr") or [] if p not in accepted]
+    old = own_weak_warning(info["asn"], [r for r in info.get("route_objects") or [] if r.get("weak")]) \
+        if any(r.get("weak") for r in info.get("route_objects") or []) else None
+    warnings = [w for w in info.get("warnings") or [] if w != old]
+    still = [r for r in info.get("route_objects") or [] if r.get("weak") and r["prefix"] not in accepted]
+    if old is not None and still:
+        warnings.append(own_weak_warning(info["asn"], still))
+    info["warnings"] = warnings
+    info["accepted_no_roa"] = [{"prefix": p, "reason": r} for p, r in sorted(accepted.items())]
+    return data
+
+
+def api_asn_detail(payload: dict[str, Any], timeout: float) -> dict[str, Any]:
+    """Segunda etapa da consulta de ASN: visibilidade por prefixo e nomes dos vizinhos.
+
+    Muitas consultas pequenas ao RIPEstat; poucas em paralelo, porque ele segura
+    quem manda rajada.
+    """
+    raw = str(payload.get("asn") or "").strip()
+    if not re.fullmatch(r"(?:AS)?\d{1,10}", raw, re.I):
+        raise ToolError("Informe um ASN, ex: AS64500")
+    asn = normalize_asn(raw)
+    prefixes: list[str] = []
+    for item in (payload.get("prefixes") or [])[:ASN_INFO_MAX_DETAIL]:
+        try:
+            prefixes.append(str(ipaddress.ip_network(str(item), strict=False)))
+        except ValueError:
+            continue
+    asns = [normalize_asn(a) for a in (payload.get("asns") or [])[:ASN_INFO_MAX_NAMES]
+            if re.fullmatch(r"(?:AS)?\d{1,10}", str(a), re.I)]
+    per_call = max(timeout, 20.0)
+
+    def quiet(fn: Any) -> Any:
+        try:
+            return fn()
+        except (ToolError, OSError, ValueError):
+            return None
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        # Nomes primeiro: sao poucos e aparecem logo na tela de vizinhos.
+        f_names = {a: pool.submit(quiet, lambda a=a: get_as_holder(a, per_call)) for a in asns}
+        f_vis = {p: pool.submit(quiet, lambda p=p: get_prefix_visibility(p, per_call)) for p in prefixes}
+        names = {a: f.result() or "" for a, f in f_names.items()}
+        visibility = {p: f.result() for p, f in f_vis.items()}
+    return {
+        "asn": asn,
+        "visibility": visibility,
+        "names": names,
+        "failed": {"visibility": sum(1 for v in visibility.values() if v is None)},
+    }
 
 
 def api_lookup(payload: dict[str, Any], timeout: float, max_members: int) -> dict[str, Any]:
@@ -1541,6 +2143,126 @@ def api_lookup(payload: dict[str, Any], timeout: float, max_members: int) -> dic
         max_members=max_members, with_prefixes=needs_irr(session),
     )
     data["suggested_max_prefix"] = suggested_max_prefix(data)
+    return data
+
+
+DASHBOARD_DAYS = 365  # 2 anos de atividade levam ~60 s no RIPEstat; 1 ano leva ~8 s
+DASHBOARD_TTL = 600.0  # segundos que o painel reaproveita os dados de um ASN
+DASHBOARD_PARTIAL_TTL = 60.0  # resultado com fonte fora do ar: tenta de novo logo
+_dashboard_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+_dashboard_lock = threading.Lock()
+
+
+def get_update_activity(asn: str, start: dt.date, days: int, timeout: float) -> list[int | None]:
+    """Anuncios BGP por dia vistos pelo RIS (bgp-update-activity). None = dia sem amostra."""
+    url = "https://stat.ripe.net/data/bgp-update-activity/data.json?" + urllib.parse.urlencode({
+        "resource": asn, "starttime": start.isoformat() + "T00:00", "min_sampling_period": 86400,
+        "max_samples": days + 5})
+    by_day: dict[str, int] = {}
+    for item in fetch_json(url, timeout).data.get("data", {}).get("updates") or []:
+        if isinstance(item, dict) and isinstance(item.get("starttime"), str):
+            count = item.get("announcements")
+            by_day[item["starttime"][:10]] = count if isinstance(count, int) else 0
+    return [by_day.get((start + dt.timedelta(days=i)).isoformat()) for i in range(days)]
+
+
+def get_prefix_count_history(asn: str, timeout: float) -> dict[int, list[tuple[str, int]]]:
+    """Pontos de mudanca da contagem de prefixos anunciados (prefix-count), por familia."""
+    data = fetch_json(ripe_url("prefix-count", asn), timeout).data.get("data", {})
+    out: dict[int, list[tuple[str, int]]] = {}
+    for version in (4, 6):
+        points = [(str(p["timestamp"])[:10], p["prefixes"]) for p in data.get(f"ipv{version}") or []
+                  if isinstance(p, dict) and isinstance(p.get("prefixes"), int) and p.get("timestamp")]
+        out[version] = sorted(points)
+    return out
+
+
+def daily_steps(points: list[tuple[str, int]], start: dt.date, days: int) -> list[int | None]:
+    """Expande pontos de mudanca em um valor por dia (o ultimo ponto ate aquele dia)."""
+    out: list[int | None] = []
+    value: int | None = None
+    index = 0
+    for i in range(days):
+        day = (start + dt.timedelta(days=i)).isoformat()
+        while index < len(points) and points[index][0] <= day:
+            value = points[index][1]
+            index += 1
+        out.append(value)
+    return out
+
+
+def api_dashboard(asn_value: str, timeout: float, max_members: int, today: dt.date | None = None) -> dict[str, Any]:
+    """Visao geral de um ASN: series do RIPEstat (12 meses) + tudo de api_asn_info."""
+    raw = str(asn_value or "").strip()
+    if not re.fullmatch(r"(?:AS)?\d{1,10}", raw, re.I):
+        raise ToolError("Informe um ASN, ex: AS64500")
+    asn = normalize_asn(raw)
+    today = today or dt.datetime.now(dt.timezone.utc).date()
+    start = today - dt.timedelta(days=DASHBOARD_DAYS)  # o dia de hoje ainda nao fechou
+    failed: list[str] = []
+    per_call = max(timeout, 30.0)
+
+    def guarded(label: str, fn: Any, default: Any) -> Any:
+        try:
+            return fn()
+        except (ToolError, OSError, ValueError) as exc:
+            failed.append(f"{label}: {exc}")
+            return default
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        f_up = pool.submit(guarded, "RIPEstat (atividade BGP)",
+                           lambda: get_update_activity(asn, start, DASHBOARD_DAYS, per_call), None)
+        f_pc = pool.submit(guarded, "RIPEstat (contagem de prefixos)",
+                           lambda: get_prefix_count_history(asn, per_call), None)
+        f_info = pool.submit(api_asn_info, {"asn": asn}, timeout, max_members)
+        info = f_info.result()
+        updates, counts = f_up.result(), f_pc.result()
+    series: dict[str, list[int | None] | None] = {"updates": updates, "v4": None, "v6": None}
+    changes: list[dict[str, Any]] = []
+    if counts is not None:
+        first = start.isoformat()
+        for version in (4, 6):
+            series[f"v{version}"] = daily_steps(counts[version], start, DASHBOARD_DAYS)
+            before = None
+            for day, value in counts[version]:
+                if before is not None and value != before and day >= first:
+                    changes.append({"date": day, "family": version, "before": before, "after": value})
+                before = value
+        changes.sort(key=lambda c: (c["date"], c["family"]))
+    return {"available": True, "asn": asn, "start": start.isoformat(), "days": DASHBOARD_DAYS,
+            "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+            "series": series, "changes": changes, "failed": failed, "info": info}
+
+
+def cached_dashboard(asn_value: str, timeout: float, max_members: int, refresh: bool = False) -> dict[str, Any]:
+    """api_dashboard com cache em memoria de DASHBOARD_TTL segundos por ASN."""
+    key = normalize_asn(asn_value) if re.fullmatch(r"(?:AS)?\d{1,10}", str(asn_value).strip(), re.I) else ""
+    with _dashboard_lock:  # uma montagem por vez: a pagina pode pedir de novo durante a primeira
+        hit = _dashboard_cache.get(key)
+        if hit and not refresh and time.monotonic() < hit[0]:
+            return dict(hit[1], cached=True)
+        data = api_dashboard(asn_value, timeout, max_members)
+        info = data.get("info") or {}
+        partial = bool(data.get("failed")) or any("indisponivel" in w for w in info.get("warnings") or [])
+        _dashboard_cache[key] = (time.monotonic() + (DASHBOARD_PARTIAL_TTL if partial else DASHBOARD_TTL), data)
+        return dict(data, cached=False)
+
+
+_detail_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+
+
+def cached_asn_detail(payload: dict[str, Any], timeout: float) -> dict[str, Any]:
+    """api_asn_detail com o mesmo cache da Visao geral: 40-60 s de RIPEstat por consulta."""
+    key = json.dumps([str(payload.get("asn") or "").upper(), payload.get("prefixes"), payload.get("asns")],
+                     sort_keys=True)
+    hit = _detail_cache.get(key)
+    if hit and time.monotonic() - hit[0] < DASHBOARD_TTL:
+        return hit[1]
+    data = api_asn_detail(payload, timeout)
+    if not any(data.get("failed", {}).values()):  # resultado parcial nao fica guardado
+        if len(_detail_cache) > 64:
+            _detail_cache.clear()
+        _detail_cache[key] = (time.monotonic(), data)
     return data
 
 
@@ -1566,6 +2288,7 @@ def api_generate(payload: dict[str, Any], profile: "perfil.Profile | None" = Non
         "as_sets": [str(x) for x in lookup.get("as_sets") or []][:20],
         "prefixes_v4": [str(x) for x in lookup.get("prefixes_v4") or []] if needs_irr(session) else [],
         "prefixes_v6": [str(x) for x in lookup.get("prefixes_v6") or []] if needs_irr(session) else [],
+        "members": [str(x) for x in lookup.get("members") or []][:5000],
     }
     return bgpgen.generate(build_spec(payload, data, profile))
 
@@ -1573,6 +2296,8 @@ def api_generate(payload: dict[str, Any], profile: "perfil.Profile | None" = Non
 def cmd_serve(args: argparse.Namespace) -> int:
     WebHandler.timeout_seconds = args.timeout
     WebHandler.max_members = args.max_members
+    WebHandler.snapshot_path = args.snapshot
+    WebHandler.doctor_ixbr = args.ixbr
     if args.profile:
         try:
             WebHandler.profile = perfil.Profile.load(args.profile)
@@ -1722,6 +2447,8 @@ def build_parser() -> argparse.ArgumentParser:
     gen.add_argument("--max-prefix-v6", type=int, help="limite de prefixos IPv6 (padrao: sugerido)")
     gen.add_argument("--accept-default", action="store_true", help="upstream: aceitar rota default")
     gen.add_argument("--no-rpki", action="store_true", help="nao descartar rotas RPKI invalidas")
+    gen.add_argument("--no-blackhole", action="store_true",
+                     help="cliente: nao aceitar blackhole (community 65535:666, RFC 7999)")
     gen.add_argument(
         "--name-prefix", default=os.environ.get("ASN_TOOLKIT_NAME_PREFIX", bgpgen.DEFAULT_OBJECT_PREFIX),
         help="prefixo opcional em todos os nomes, ex.: LAB (env ASN_TOOLKIT_NAME_PREFIX)",
@@ -1744,13 +2471,16 @@ def build_parser() -> argparse.ArgumentParser:
     gen.add_argument("--output", "-o", help="salva a configuracao no arquivo")
     gen.set_defaults(func=cmd_gen_config)
 
-    serve = sub.add_parser("serve", parents=[common], help="abre a interface web do gerador de configuracao")
+    serve = sub.add_parser("serve", parents=[common], help="abre o painel web (visao geral e gerador de configuracao)")
     serve.add_argument("--host", default="127.0.0.1", help="endereco de escuta (padrao: 127.0.0.1)")
     serve.add_argument("--port", type=int, default=8080, help="porta (padrao: 8080)")
     serve.add_argument("--profile", default=os.environ.get("ASN_TOOLKIT_PROFILE"),
                        help="perfil JSON do roteador (Junos) (env ASN_TOOLKIT_PROFILE)")
     serve.add_argument("--max-members", type=int, default=DEFAULT_MAX_SET_MEMBERS,
                        help=f"maximo de ASNs no AS-SET (padrao: {DEFAULT_MAX_SET_MEMBERS})")
+    serve.add_argument("--snapshot", default=".asn-toolkit-last.json",
+                       help="snapshot do check-meus-blocos mostrado no painel")
+    serve.add_argument("--ixbr", default="sp", help="codigo IX.br usado no teste das fontes")
     serve.set_defaults(func=cmd_serve)
 
     return parser

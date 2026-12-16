@@ -55,19 +55,29 @@ class IrrLookupTest(unittest.TestCase):
         self.assertEqual(result["type"], "route")
         self.assertEqual(result["origins"], ["AS64500", "AS64999"])
         self.assertEqual(len(result["objects"]), 2)
-        self.assertEqual(sources.urls, ["whois://whois.radb.net/-T route 203.0.113.0/24"])
+        self.assertEqual(result["objects"][0], {"route": "203.0.113.0/24", "origin": "AS64500", "descr": "Example network",
+                                                "mnt-by": "MAINT-EXAMPLE", "source": "RADB"})
+        self.assertEqual(len(sources.urls), 1)  # uma consulta HTTPS, sem whois
+        self.assertIn('objectClass: ["route"], ipExact: "203.0.113.0/24"', sources.urls[0])
 
     def test_ipv6_uses_route6(self):
         sources = patch_sources(self, FakeSources(whois="% no entries found\n"))
         result = toolkit.irr_lookup_route("2001:db8::/32", 5)
         self.assertEqual(result["status"], "not_found")
         self.assertEqual(result["type"], "route6")
-        self.assertIn("-T route6 2001:db8::/32", sources.urls[0])
+        self.assertIn('objectClass: ["route6"], ipExact: "2001:db8::/32"', sources.urls[0])
+        self.assertIn("RPSLRoute6", sources.urls[0])
+
+    def test_rpki_pseudo_source_is_not_a_route_object(self):
+        roa = {"rpslObjects": [{"source": "RPKI", "prefix": "203.0.113.0/24", "asn": 64500, "descr": None, "mntBy": None}]}
+        with mock.patch.object(toolkit, "irr_graphql", return_value=roa):
+            self.assertEqual(toolkit.irr_lookup_route("203.0.113.0/24", 5)["status"], "not_found")
 
     def test_network_failure_is_unknown(self):
-        with mock.patch.object(toolkit, "whois_query", side_effect=OSError("refused")):
+        with mock.patch.object(toolkit, "irr_graphql", side_effect=toolkit.ToolError("Timeout ao consultar rr.ntt.net")):
             result = toolkit.irr_lookup_route("203.0.113.0/24", 5)
         self.assertEqual(result["status"], "unknown")
+        self.assertIn("rr.ntt.net", result["reason"])
 
 
 class RdapLookupTest(unittest.TestCase):
@@ -118,13 +128,13 @@ class DoctorTest(unittest.TestCase):
         self.assertEqual({item["status"] for item in checks.values()}, {"OK"})
         self.assertEqual(checks["IX.br"]["detail"], "3 itens")
 
-    def test_unreachable_whois_is_reported_as_failure(self):
+    def test_unreachable_irr_is_reported_as_failure(self):
         sources = self.healthy_sources()
-        sources.whois_query = mock.Mock(side_effect=OSError("Network is unreachable"))
+        sources.irr_graphql = mock.Mock(side_effect=toolkit.ToolError("Falha de rede ao consultar rr.ntt.net: unreachable"))
         code, checks = self.run_doctor(sources)
         self.assertEqual(code, 2)
-        self.assertEqual(checks["RADb IRR"]["status"], "FALHA")
-        self.assertIn("unreachable", checks["RADb IRR"]["detail"])
+        self.assertEqual(checks["IRR (NTT)"]["status"], "FALHA")
+        self.assertIn("unreachable", checks["IRR (NTT)"]["detail"])
 
     def test_empty_ixbr_page_is_reported_as_failure(self):
         sources = self.healthy_sources()

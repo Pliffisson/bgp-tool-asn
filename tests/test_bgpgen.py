@@ -134,6 +134,31 @@ class ProfileTest(unittest.TestCase):
                     config,
                 )
 
+    def test_upstream_with_custom_export_name(self):
+        # community CM-UP-OPERADORA2, mas o EXPORT na caixa se chama EXPORT-OP2-Vx
+        with open(EXAMPLE_PROFILE, encoding="utf-8") as file:
+            data = json.load(file)
+        data["upstreams"]["OPERADORA2"] = {"id": 2, "export": "EXPORT-OP2-V{v}"}
+        profile = perfil.Profile.from_dict(data)
+        self.assertEqual(profile.upstreams["OPERADORA2"], 2)
+        config = self.gen(profile=profile)["config"]
+        for version in (4, 6):
+            self.assertIn(f"insert policy-options policy-statement EXPORT-OP2-V{version} term CLIENTES "
+                          "before term BLOQUEIA-TUDO", config)
+            self.assertIn(f"insert policy-options policy-statement EXPORT-OPERADORA1-V{version} term CLIENTES", config)
+        self.assertNotIn("EXPORT-OPERADORA2-", config)
+        # nova sessao com essa operadora usa o mesmo export
+        config = self.gen("upstream", profile=profile, short_name="OPERADORA2")["config"]
+        self.assertIn("neighbor 198.51.100.1 export EXPORT-OP2-V4", config)
+        self.assertNotIn("EXPORT-OPERADORA2-", config)
+
+    def test_upstream_export_must_have_family(self):
+        with open(EXAMPLE_PROFILE, encoding="utf-8") as file:
+            data = json.load(file)
+        data["upstreams"]["OPERADORA2"] = {"id": 2, "export": "EXPORT-OP2"}
+        with self.assertRaises(bgpgen.SpecError):
+            perfil.Profile.from_dict(data)
+
     def test_customers_community_is_generic_value(self):
         # No Junos varios members = E logico: CM-CLIENTES tem um valor so.
         config = self.gen()["config"]
