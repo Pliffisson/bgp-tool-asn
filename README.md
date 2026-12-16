@@ -140,6 +140,7 @@ asn-toolkit serve --snapshot /var/lib/asn-toolkit/last.json --profile perfil.jso
 ```
 
 - **Visão geral:** resultado do último `check-meus-blocos` (prefixos, RPKI, IRR, upstreams e alertas), com filtro por status e download do relatório `.md`. Lê só o snapshot em disco e não consulta a rede ao abrir. Para manter os dados atualizados, use o verificador do Docker Compose ou agende o check no cron, e clique em **Recarregar**. **Testar fontes** roda o `doctor` na hora.
+- **Consultar ASN** (na Visão geral): digite qualquer ASN, de cliente ou operadora, para ver AS-SETs, membros, cone e route objects no IRR, prefixos anunciados (RIPEstat) marcando os que não têm objeto no IRR, cadastro e IXs no PeeringDB, e dono e datas no RDAP.
 - **Gerador BGP:** a versão web do `gen-config`.
 
 O painel não tem login e escuta só em `127.0.0.1`. Para expor em outra interface (`--host`), use uma rede confiável ou um proxy com autenticação.
