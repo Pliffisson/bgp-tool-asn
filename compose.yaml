@@ -10,7 +10,8 @@
 #   docker compose run --rm asn-toolkit prefix 203.0.113.0/24
 #
 # Servicos:
-#   painel       asn-toolkit serve, so em 127.0.0.1 no host (o painel nao tem login).
+#   painel       asn-toolkit serve em ASN_TOOLKIT_IP (padrao 127.0.0.1). Sem login: use
+#                outro IP so em rede confiavel.
 #   verificador  roda check-meus-blocos a cada ASN_TOOLKIT_INTERVALO segundos e grava
 #                o snapshot que o painel mostra. Le meus-blocos.json da raiz do projeto.
 #
@@ -51,7 +52,7 @@ services:
         if [ -s /config/perfil.json ]; then set -- "$$@" --profile /config/perfil.json; fi
         exec asn-toolkit "$$@"
     ports:
-      - "127.0.0.1:${ASN_TOOLKIT_PORTA:-8090}:8080"
+      - "${ASN_TOOLKIT_IP:-127.0.0.1}:${ASN_TOOLKIT_PORTA:-8090}:8080"
     volumes:
       - type: bind
         source: ${ASN_TOOLKIT_ESTADO:-./estado}
