@@ -1558,6 +1558,8 @@ class WebHandler(BaseHTTPRequestHandler):
                 "export_modes": bgpgen.EXPORT_MODES,
                 "profile": profile_summary(self.profile),
                 "version": package_version(),
+                "transit_asns": bgpgen.TRANSIT_ASNS,
+                "max_cone_asns": bgpgen.MAX_CONE_ASNS,
             })
         elif path == "/api/overview":
             self.send_json(200, api_overview(self.snapshot_path))

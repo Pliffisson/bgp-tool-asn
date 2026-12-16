@@ -88,6 +88,14 @@ PAGE = r"""<!DOCTYPE html>
                  color: var(--muted); }
   .field-hint { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
   .req { color: var(--err-ink); font-weight: 600; }
+  .guard { margin-top: 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px;
+           background: var(--accent-soft); }
+  .guard-title { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; font-weight: 650; }
+  .guard-title svg { width: 16px; height: 16px; color: var(--accent); flex: none; }
+  .guard ul { margin: 8px 0 0; padding-left: 18px; font-size: 13px; }
+  .guard li + li { margin-top: 4px; }
+  .guard .asn-list { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
+  .guard .guard-warn { margin: 8px 0 0; color: var(--warn-ink); font-size: 12px; }
   details.advanced { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); }
   details.advanced summary { color: var(--ink); font-size: 13px; font-weight: 600; }
   button { margin-top: 16px; padding: 10px 16px; border: 0; border-radius: 8px; background: var(--accent);
@@ -451,6 +459,14 @@ PAGE = r"""<!DOCTYPE html>
           <p class="field-hint" id="mp-hint">A sessão cai se o vizinho passar do limite; alerta em 90%.</p>
           <label class="check"><input type="checkbox" id="rpki" name="rpki" checked>
             <span>Descartar rotas RPKI inválidas <span class="hint">Recomendado (RFC 6811, MANRS)</span></span></label>
+          <div class="guard hidden" id="guard-wrap" role="note" aria-labelledby="guard-title">
+            <p class="guard-title" id="guard-title">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                   stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+              Proteções do cliente <span class="hint">sempre aplicadas</span></p>
+            <ul id="guard-list"></ul>
+            <p class="guard-warn hidden" id="guard-warn"></p>
+          </div>
           <label class="check hidden" id="default-wrap"><input type="checkbox" id="accept_default" name="accept_default">
             <span>Aceitar rota default do upstream</span></label>
         </fieldset>
@@ -633,6 +649,45 @@ PAGE = r"""<!DOCTYPE html>
       $("community_id").max = vlan ? 4094 : "";
       $("community_id").placeholder = vlan ? "456" : "";
     }
+    renderGuard();
+  }
+  function renderGuard() {
+    const customer = sessionType() === "customer" && !!lookup && !!meta;
+    show($("guard-wrap"), customer);
+    if (!customer) return;
+    const peer = String(lookup.asn || "").toUpperCase().replace(/^AS/, "");
+    const cone = [...new Set([peer, ...(lookup.members || []).map((m) => String(m).toUpperCase().replace(/^AS/, ""))])]
+      .filter((x) => /^\d+$/.test(x));
+    const transit = (meta.transit_asns || []).map(String);
+    const limit = meta.max_cone_asns || 20;
+    const leaked = cone.filter((a) => transit.includes(a));
+    const vendor = $("vendor").value;
+    const li = (...parts) => {
+      const item = document.createElement("li");
+      for (const part of parts) item.append(part);
+      return item;
+    };
+    const mono = (text) => { const s = document.createElement("span"); s.className = "asn-list"; s.textContent = text; return s; };
+    const items = [];
+    if (cone.length <= limit) {
+      items.push(li("AS-path só com ASNs do cone (" + cone.length + "): ", mono(cone.join(" "))));
+    } else {
+      items.push(li("Cone com " + cone.length.toLocaleString("pt-BR") + " ASNs (limite " + limit
+        + "): o AS-path só é conferido no primeiro AS"));
+    }
+    const first = vendor === "junos" ? "enforce-first-as no group"
+      : vendor === "routeros" ? "conferido no filtro de entrada"
+      : "checagem padrão do roteador";
+    items.push(li("Primeiro AS do caminho tem que ser AS" + peer + " (" + first + ")"));
+    if (!leaked.length) {
+      items.push(li("Recusa rotas com operadoras grandes no caminho: ", mono(transit.join(" "))));
+    }
+    $("guard-list").replaceChildren(...items);
+    const warn = $("guard-warn");
+    warn.textContent = leaked.length
+      ? "Operadora grande no cone (AS" + leaked.join(", AS") + "): o filtro de operadoras não vale para esta sessão."
+      : "Cliente novo do seu cliente, fora do AS-SET, terá as rotas recusadas: peça para atualizar o AS-SET.";
+    show(warn, true);
   }
   function syncTypeFields() {
     const t = sessionType();
