@@ -1436,6 +1436,8 @@ def build_spec(payload: dict[str, Any], data: dict[str, Any] | None,
         role_policies=str(payload.get("role_policies") or "auto"),
         profile=profile if str(payload.get("vendor") or "") == "junos" else None,
         community_id=number("community_id"),
+        cone_asns=[int(m[2:]) for m in (str(x).upper() for x in data.get("members") or [])
+                   if re.fullmatch(r"AS\d{1,10}", m)],
     )
 
 
@@ -1801,6 +1803,7 @@ def api_generate(payload: dict[str, Any], profile: "perfil.Profile | None" = Non
         "as_sets": [str(x) for x in lookup.get("as_sets") or []][:20],
         "prefixes_v4": [str(x) for x in lookup.get("prefixes_v4") or []] if needs_irr(session) else [],
         "prefixes_v6": [str(x) for x in lookup.get("prefixes_v6") or []] if needs_irr(session) else [],
+        "members": [str(x) for x in lookup.get("members") or []][:5000],
     }
     return bgpgen.generate(build_spec(payload, data, profile))
 

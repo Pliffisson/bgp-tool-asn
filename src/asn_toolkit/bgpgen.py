@@ -15,7 +15,9 @@ Boas praticas aplicadas (RFC 7454, RFC 8212, MANRS):
   communities recebidas, para ninguem injetar a marcacao de cliente);
 - anuncio para peer/upstream/IX apenas dos proprios blocos e das rotas de
   clientes;
-- max-prefix com alerta em 90% e senha MD5 opcional.
+- max-prefix com alerta em 90% e senha MD5 opcional;
+- cliente: AS-PATH so com ASNs do cone dele, comecando pelo ASN do vizinho
+  (first-AS), e sem grandes operadoras no caminho (vazamento de rota).
 
 Nomes seguem o padrao de operacao: uma sessao por familia (BGP-<NOME>-v4),
 EXPORT-<NOME>-V4 e, no Junos, import em cadeia
@@ -93,6 +95,14 @@ BOGON_ASN_REGEX = (
     "|4[2-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9])_"
 )
 
+# Grandes operadoras (transit-free) que nunca deveriam aparecer no AS-PATH de
+# uma rota recebida de cliente: se aparecem, e vazamento (NLNOG BGP Filter Guide).
+TRANSIT_ASNS = [174, 701, 1299, 2914, 3257, 3320, 3356, 3491, 4134, 5511, 6453, 6461, 6762, 6830, 7018, 12956]
+
+# Ate quantos ASNs do cone do cliente entram no filtro de AS-PATH. Acima disso a
+# expressao fica grande demais para manter: so o first-AS e conferido.
+MAX_CONE_ASNS = 20
+
 # Prefixo opcional em todos os nomes (ex.: LAB), para testar sem tocar nos nomes reais.
 DEFAULT_OBJECT_PREFIX = ""
 _OBJECT_PREFIX_OK = re.compile(r"[A-Z][A-Z0-9_]{0,15}")
@@ -145,6 +155,8 @@ class SessionSpec:
     profile: object | None = None
     # Numero da community do vizinho no perfil (LOCAL:<base>:N); vazio = automatico.
     community_id: int | None = None
+    # ASNs do cone do vizinho (membros do AS-SET ou so o proprio ASN).
+    cone_asns: list[int] = field(default_factory=list)
 
 
 @dataclass
@@ -186,6 +198,10 @@ class Plan:
     local_pref: int
     warnings: list[str]
     reuse_role_policies: bool
+    # Cliente: ASNs permitidos no AS-PATH (None = so first-AS, cone grande demais).
+    cone: list[int] | None = None
+    # Cliente: recusa grandes operadoras no AS-PATH.
+    rejects_transit: bool = False
 
     # ---- nomes ----
     def n(self, name: str) -> str:
@@ -203,6 +219,18 @@ class Plan:
     @property
     def bogon_asns(self) -> str:
         return self.n("BGP-BOGON-ASNS")
+
+    @property
+    def transit_asns(self) -> str:
+        return self.n("BGP-TRANSITO-ASNS")
+
+    @property
+    def aspath_name(self) -> str:
+        return self.n(f"BGP-ASPATH-{self.nome}")
+
+    @property
+    def filters_aspath(self) -> bool:
+        return self.spec.session_type == "customer"
 
     @property
     def customer_community(self) -> str:
@@ -432,6 +460,32 @@ def build_plan(spec: SessionSpec) -> Plan:
             "esta desativada para este vizinho"
         )
 
+    cone: list[int] | None = None
+    rejects_transit = False
+    if session == "customer":
+        cone_set = {spec.peer_asn}
+        for value in spec.cone_asns or []:
+            try:
+                cone_set.add(parse_asn(value, "ASN do cone"))
+            except SpecError:
+                continue
+        others = sorted(cone_set - {spec.peer_asn})
+        if len(cone_set) <= MAX_CONE_ASNS:
+            cone = [spec.peer_asn] + others
+        else:
+            warnings.append(
+                f"Cone com {len(cone_set)} ASNs (limite {MAX_CONE_ASNS}): o filtro de AS-PATH so confere "
+                f"que o caminho comeca com AS{spec.peer_asn}; o filtro de prefixos continua valendo"
+            )
+        leaked = sorted(cone_set & set(TRANSIT_ASNS))
+        if leaked:
+            warnings.append(
+                "Grande operadora no cone do cliente (" + ", ".join(f"AS{a}" for a in leaked)
+                + "): filtro de operadoras no AS-PATH nao aplicado a esta sessao"
+            )
+        else:
+            rejects_transit = True
+
     reuse = spec.role_policies == "reuse" or (spec.role_policies == "auto" and session == "upstream")
     if reuse and spec.vendor == "junos" and spec.accept_default:
         warnings.append("Rota default do upstream: quem decide e a sua politica de IMPORT existente")
@@ -448,7 +502,41 @@ def build_plan(spec: SessionSpec) -> Plan:
         local_pref=LOCAL_PREF[session],
         warnings=warnings,
         reuse_role_policies=reuse and spec.vendor == "junos",
+        cone=cone,
+        rejects_transit=rejects_transit,
     )
+
+
+# ---------------------------------------------------------------------------
+# AS-PATH do cliente (regex por fabricante)
+# ---------------------------------------------------------------------------
+
+
+def junos_cone_regex(plan: Plan) -> str:
+    """Junos casa ASNs inteiros e ancora a expressao no caminho todo."""
+    peer = plan.spec.peer_asn
+    if plan.cone is None:
+        return f'"{peer} .*"'
+    if plan.cone == [peer]:
+        return f'"{peer}+"'
+    return f'"{peer} ({"|".join(map(str, plan.cone))})*"'
+
+
+def text_cone_regex(plan: Plan) -> str:
+    """Huawei e IOS-XR: regex sobre o texto do caminho ('_' = separador)."""
+    peer = plan.spec.peer_asn
+    if plan.cone is None:
+        return f"^{peer}_"
+    if plan.cone == [peer]:
+        return f"^{peer}(_{peer})*$"
+    return f"^{peer}(_({'|'.join(map(str, plan.cone))}))*$"
+
+
+def junos_transit_regex() -> str:
+    return f'".* ({"|".join(map(str, TRANSIT_ASNS))}) .*"'
+
+
+TRANSIT_TEXT_REGEX = f"_({'|'.join(map(str, TRANSIT_ASNS))})_"
 
 
 # ---------------------------------------------------------------------------
@@ -468,6 +556,10 @@ def summary_lines(plan: Plan, comment: str) -> list[str]:
         f"{comment} Marcacao de origem: large community {plan.tag}, local-preference {plan.local_pref}",
     ]
     if spec.session_type == "customer":
+        if plan.cone is None:
+            lines.append(f"{comment} AS-PATH: comeca com AS{spec.peer_asn} (cone grande demais para listar)")
+        else:
+            lines.append(f"{comment} AS-PATH: comeca com AS{spec.peer_asn} e so tem ASNs do cone ({len(plan.cone)})")
         lines.append(f"{comment} Anuncio para o cliente: {EXPORT_MODES[spec.export_mode]}")
     else:
         lines.append(f"{comment} Anuncio: seus blocos + rotas marcadas como cliente ({spec.local_asn}:1:2)")
@@ -561,6 +653,8 @@ def shared_names(plan: Plan) -> list[str]:
         names.append(plan.n(f"BGP{families}-MEUS-BLOCOS"))
     if plan.spec.vendor != "routeros":
         names += [plan.customer_community]
+    elif plan.rejects_transit:
+        names.append(plan.transit_asns)
     if plan.spec.vendor in {"huawei", "iosxr"}:
         names += [plan.n(f"BGP{families}-MUITO-ESPECIFICO"), plan.n(f"BGP{families}-DEFAULT")]
     if plan.spec.vendor == "junos":
@@ -611,6 +705,20 @@ def checklist(plan: Plan) -> list[str]:
             )
         if spec.vendor == "routeros":
             items.append("RouterOS: /routing/rpki com group=RPKI apontando para o seu validador")
+    if plan.filters_aspath:
+        if spec.vendor == "huawei":
+            items.append("Huawei: check-first-as ligado no bgp (padrao); confira que nao ha 'undo check-first-as'")
+        elif spec.vendor == "iosxr":
+            items.append("IOS-XR: enforce-first-as ligado (padrao); confira que nao ha 'bgp enforce-first-as disable'")
+        elif spec.vendor == "routeros":
+            items.append(
+                "RouterOS: teste o filtro de AS-PATH antes com /routing/filter/test-as-path-regexp "
+                f"(ex.: caminho {spec.peer_asn} {spec.peer_asn}) e confira as rotas recebidas depois de subir"
+            )
+        items.append(
+            "Cliente com cliente novo (ASN fora do AS-SET) tera as rotas recusadas pelo filtro de AS-PATH: "
+            "peca para atualizar o AS-SET e gere de novo"
+        )
     items.append("Seus blocos presentes na tabela BGP (network/static/aggregate) para serem anunciados")
     if plan.exports_default:
         items.append("Rota default disponivel para originar ao cliente")
@@ -668,6 +776,11 @@ def render_huawei(plan: Plan) -> str:
     shared.append("#")
 
     out: list[str] = []
+    if plan.filters_aspath:
+        out.append("# ---- AS-PATH do cliente ----")
+        out.append(f"ip as-path-filter {plan.aspath_name} index 10 permit {text_cone_regex(plan)}")
+        if plan.rejects_transit:
+            out.append(f"ip as-path-filter {plan.transit_asns} index 10 permit {TRANSIT_TEXT_REGEX}")
     for version in plan.families:
         _, kw = _huawei_kw(version)
         out.append(f"# ---- IPv{version} ----")
@@ -689,6 +802,8 @@ def render_huawei(plan: Plan) -> str:
         if plan.own[version]:
             deny(f"if-match {kw} {plan.shared('MEUS-BLOCOS', version)}")
         deny(f"if-match as-path-filter {plan.bogon_asns}")
+        if plan.rejects_transit:
+            deny(f"if-match as-path-filter {plan.transit_asns}")
         if spec.rpki:
             deny("if-match rpki origin-as-validation invalid")
         # 'overwrite' substitui as large communities recebidas: ninguem consegue
@@ -696,6 +811,8 @@ def render_huawei(plan: Plan) -> str:
         out.append(f"route-policy {policy} permit node {node}")
         if plan.filters_by_irr:
             out.append(f" if-match {kw} {plan.irr_list(version)}")
+        if plan.filters_aspath:
+            out.append(f" if-match as-path-filter {plan.aspath_name}")
         out.append(f" apply local-preference {plan.local_pref}")
         out.append(f" apply large-community {plan.tag} overwrite")
         out.append("# demais rotas: negadas (deny implicito no fim da route-policy)")
@@ -790,6 +907,12 @@ def render_junos(plan: Plan) -> str:
             shared.append(f"{po} policy-statement {plan.role_final(version)} then accept")
 
     out: list[str] = []
+    if plan.filters_aspath:
+        out.append("# ---- AS-PATH do cliente ----")
+        out.append(f"{po} as-path {plan.aspath_name} {junos_cone_regex(plan)}")
+        if plan.rejects_transit:
+            out.append(f"{po} as-path {plan.transit_asns} {junos_transit_regex()}")
+        out.append("")
     for version in plan.families:
         out.append(f"# ---- IPv{version} ----")
         if plan.filters_by_irr:
@@ -801,8 +924,13 @@ def render_junos(plan: Plan) -> str:
         # se passar por cliente mandando a marcacao.
         ps = f"{po} policy-statement {plan.tag_policy(version)}"
         term = f"{ps} term PREFIXOS" if plan.filters_by_irr else f"{ps} term MARCAR"
+        if plan.rejects_transit:
+            out.append(f"{ps} term TRANSITO-ASNS from as-path {plan.transit_asns}")
+            out.append(f"{ps} term TRANSITO-ASNS then reject")
         if plan.filters_by_irr:
             out.append(f"{term} from route-filter-list {plan.irr_list(version)}")
+        if plan.filters_aspath:
+            out.append(f"{term} from as-path {plan.aspath_name}")
         out.append(f"{term} then local-preference {plan.local_pref}")
         out.append(f"{term} then community set {plan.origin_community}")
         out.append(f"{term} then next policy")
@@ -834,6 +962,8 @@ def render_junos(plan: Plan) -> str:
         group = f"set protocols bgp group {plan.session(version)}"
         out.append(f"{group} type external")
         out.append(f"{group} peer-as {spec.peer_asn}")
+        if plan.filters_aspath:
+            out.append(f"{group} enforce-first-as")
         out.append(f"{group} import {plan.role_import(version)}")
         out.append(f"{group} import {plan.tag_policy(version)}")
         out.append(f"{group} import {plan.role_final(version)}")
@@ -883,6 +1013,10 @@ def render_iosxr(plan: Plan) -> str:
     shared += [f"large-community-set {plan.customer_community}", f"  {spec.local_asn}:1:2", "end-set", "!"]
 
     out: list[str] = []
+    if plan.filters_aspath:
+        out += [f"as-path-set {plan.aspath_name}", f"  ios-regex '{text_cone_regex(plan)}'", "end-set", "!"]
+        if plan.rejects_transit:
+            out += [f"as-path-set {plan.transit_asns}", f"  ios-regex '{TRANSIT_TEXT_REGEX}'", "end-set", "!"]
     for version in plan.families:
         if plan.filters_by_irr:
             out += _xr_prefix_set(plan.irr_list(version), plan.accept[version])
@@ -895,11 +1029,16 @@ def render_iosxr(plan: Plan) -> str:
         if plan.own[version]:
             out.append(f"  if destination in {plan.shared('MEUS-BLOCOS', version)} then\n    drop\n  endif")
         out.append(f"  if as-path in {plan.bogon_asns} then\n    drop\n  endif")
+        if plan.rejects_transit:
+            out.append(f"  if as-path in {plan.transit_asns} then\n    drop\n  endif")
         if spec.rpki:
             out.append("  if validation-state is invalid then\n    drop\n  endif")
         actions = f"    set local-preference {plan.local_pref}\n    set large-community ({plan.tag})\n    done"
         if plan.filters_by_irr:
-            out.append(f"  if destination in {plan.irr_list(version)} then\n{actions}\n  endif")
+            cond = f"destination in {plan.irr_list(version)}"
+            if plan.filters_aspath:
+                cond += f" and as-path in {plan.aspath_name}"
+            out.append(f"  if {cond} then\n{actions}\n  endif")
             out.append("  drop")
         else:
             out.append(actions.replace("    ", "  "))
@@ -977,6 +1116,9 @@ def render_routeros(plan: Plan) -> str:
     shared: list[str] = []
     for low, high in BOGON_ASN_RANGES:
         shared.append(f'{num} list={plan.bogon_asns} range={low if low == high else f"{low}-{high}"}')
+    if plan.rejects_transit:
+        for asn in TRANSIT_ASNS:
+            shared.append(f"{num} list={plan.transit_asns} range={asn}")
     for version in (4, 6):
         for entry in plan.bogons[version]:
             shared.append(f'{rule} chain={plan.shared("BOGONS", version)} rule="if (dst in {entry}) {{ reject }}"')
@@ -984,6 +1126,15 @@ def render_routeros(plan: Plan) -> str:
             shared.append(f'{rule} chain={plan.shared("MEUS-BLOCOS", version)} rule="if (dst in {entry}) {{ reject }}"')
 
     session: list[str] = []
+    aspath = ""
+    if plan.filters_aspath:
+        # v7 casa ASNs inteiros: ^ e $ sao inicio/fim do caminho, + vale por ASN.
+        session.append("# ---- AS-PATH do cliente ----")
+        aspath = f" && bgp-as-path ^{spec.peer_asn}"
+        if plan.cone is not None:
+            for asn in plan.cone:
+                session.append(f"{num} list={plan.aspath_name} range={asn}")
+            aspath += f" && bgp-as-path ^[[:{plan.aspath_name}:]]+\\$"
     for version in plan.families:
         chain = plan.import_policy(version)
         session.append(f"# ---- IPv{version}: entrada ----")
@@ -997,10 +1148,12 @@ def render_routeros(plan: Plan) -> str:
         if plan.rejects_default:
             session.append(f'{rule} chain={chain} rule="if (dst-len == 0) {{ reject }}"')
         session.append(f'{rule} chain={chain} rule="if (bgp-as-path [[:{plan.bogon_asns}:]]) {{ reject }}"')
+        if plan.rejects_transit:
+            session.append(f'{rule} chain={chain} rule="if (bgp-as-path [[:{plan.transit_asns}:]]) {{ reject }}"')
         actions = f"set bgp-local-pref {plan.local_pref}; set bgp-large-communities {plan.tag}; accept"
         if plan.filters_by_irr:
             for entry in plan.accept[version]:
-                session.append(f'{rule} chain={chain} rule="if ({_ros_range(entry)}) {{ {actions} }}"')
+                session.append(f'{rule} chain={chain} rule="if ({_ros_range(entry)}{aspath}) {{ {actions} }}"')
             session.append(f'{rule} chain={chain} rule="reject"')
         else:
             session.append(f'{rule} chain={chain} rule="{actions}"')

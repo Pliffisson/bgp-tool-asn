@@ -270,6 +270,11 @@ def render(plan: bgpgen.Plan, profile: Profile) -> str:
         out.append(f"{po} community {profile.internal_communities} members {profile.large(base, comm_id)}")
 
     if customer:
+        # AS-PATH do cliente: comeca com o ASN dele e so tem ASNs do cone;
+        # sem grandes operadoras no caminho. 'set' repetido nao duplica no Junos.
+        out.append(f"{po} as-path {plan.aspath_name} {bgpgen.junos_cone_regex(plan)}")
+        if plan.rejects_transit:
+            out.append(f"{po} as-path {plan.transit_asns} {bgpgen.junos_transit_regex()}")
         lists = {}
         for version in (4, 6):
             if plan.accept[version]:
@@ -289,7 +294,11 @@ def render(plan: bgpgen.Plan, profile: Profile) -> str:
         out.append(f"# ---- IPv{version} ----")
         ps = f"{po} policy-statement BGPV{version}-TAG-{nome}"
         if customer:
+            if plan.rejects_transit:
+                out.append(f"{ps} term TRANSITO-ASNS from as-path {plan.transit_asns}")
+                out.append(f"{ps} term TRANSITO-ASNS then reject")
             out.append(f"{ps} term PREFIXOS from prefix-list-filter PL-V{version}-{nome} orlonger")
+            out.append(f"{ps} term PREFIXOS from as-path {plan.aspath_name}")
             out.append(f"{ps} term PREFIXOS then community add {comm_name}")
             out.append(f"{ps} term PREFIXOS then next policy")
             out.append(f"{ps} then reject")
@@ -322,6 +331,8 @@ def render(plan: bgpgen.Plan, profile: Profile) -> str:
             profile.upstream_import, profile.upstream_final)
         out.append(f"{group} type external")
         out.append(f"{group} peer-as {spec.peer_asn}")
+        if customer:
+            out.append(f"{group} enforce-first-as")
         out.append(f"{group} import {profile.v(imports[0], version)}")
         out.append(f"{group} import BGPV{version}-TAG-{nome}")
         out.append(f"{group} import {profile.v(imports[1], version)}")
@@ -345,6 +356,11 @@ def render(plan: bgpgen.Plan, profile: Profile) -> str:
     ]
     if customer:
         head.append(f"# Prefixos aceitos: {len(plan.accept[4])} IPv4 / {len(plan.accept[6])} IPv6 (PL-Vx-{nome})")
+    if customer:
+        cone = (f"so ASNs do cone ({len(plan.cone)})" if plan.cone is not None
+                else "cone grande demais para listar")
+        head.append(f"# AS-PATH: comeca com AS{spec.peer_asn}, {cone}"
+                    + (", sem grandes operadoras" if plan.rejects_transit else ""))
     head.append(f"# Community: {comm_name} = {profile.large(base, comm_id)}" + (" (ja existe)" if comm_exists else " (nova)"))
     for version in families:
         imports = (profile.customer_import, profile.customer_final) if customer else (
@@ -394,6 +410,11 @@ def checklist(plan: bgpgen.Plan, profile: Profile) -> list[str]:
     missing = [str(v) for v in (4, 6) if plan.accept[v] and plan.nome not in profile.upstream_import_customers[v]]
     if customer and missing:
         items.append(f'Depois de aplicar, acrescente "{plan.nome}" em upstream_import_customers (IPv{"/IPv".join(missing)}) no perfil')
+    if customer:
+        items.append(
+            "Cliente com cliente novo (ASN fora do AS-SET) tera as rotas recusadas pelo filtro de AS-PATH: "
+            "peca para atualizar o AS-SET e gere de novo"
+        )
     if spec.rpki and customer:
         items.append("Sessao RPKI (RTR) configurada e sincronizada no roteador; sem ela nenhuma rota e marcada como invalida")
     if not customer:

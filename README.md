@@ -157,6 +157,7 @@ asn-toolkit gen-config AS64511 --vendor junos --type customer \
 ```
 
 - **Nada é aplicado no roteador:** o toolkit só gera texto. Revise e teste em laboratório.
+- **Cliente de trânsito:** além do filtro de prefixos pelo IRR, o AS-PATH tem que começar com o ASN do cliente e só conter ASNs do AS-SET dele (até 20; acima disso só o primeiro AS é conferido). Rotas com grandes operadoras no caminho (174, 701, 1299, 2914, 3257, 3320, 3356, 3491, 4134, 5511, 6453, 6461, 6762, 6830, 7018, 12956, lista do [NLNOG BGP Filter Guide](https://bgpfilterguide.nlnog.net/)) são recusadas. No Junos o group ganha `enforce-first-as`; no Huawei e no IOS-XR a checagem de first-AS já vem ligada por padrão.
 - **Nomes:** uma sessão por família (`BGP-<NOME>-v4`) e `IMPORT-`/`EXPORT-<NOME>-V4`. No Junos, o import é em cadeia: `BGPV4-<TIPO>-IMPORT` → `BGPV4-TAG-<NOME>` → `BGPV4-<TIPO>-FINAL`. Upstream usa as políticas que já existem.
 - **Duas partes:** objetos compartilhados (uma vez por roteador; `--no-shared` omite) e a sessão. O cabeçalho traz o comando para conferir se os nomes já existem e o passo a passo com rollback de cada fabricante (`commit trial`, `commit confirmed`, Safe Mode do RouterOS em blocos de até 80 comandos).
 - **Testes:** `--name-prefix LAB` coloca um prefixo em todos os nomes.
