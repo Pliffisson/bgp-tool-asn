@@ -501,8 +501,41 @@ def irr_own_as_sets(peer: str, timeout: float) -> list[str]:
     return found
 
 
+def irr_as_set_details(peer: str, timeout: float, names: list[str] | None = None) -> list[dict[str, Any]]:
+    """AS-SETs no IRR com fonte e membros (recursivo).
+
+    Sem `names`: os AS-SETs hierarquicos do proprio ASN (AS64500:AS-...) que o contem.
+    """
+    if names:
+        query = '{ rpslObjects(rpslPk: %s, objectClass: ["as-set"]) { rpslPk source } }' % json.dumps(names)
+    else:
+        query = '{ rpslObjects(members: [%s], objectClass: ["as-set"]) { rpslPk source } }' % json.dumps(peer)
+    data = irr_graphql(query, timeout)
+    sources: dict[str, list[str]] = {}
+    for item in data.get("rpslObjects") or []:
+        name = str(item.get("rpslPk") or "").upper()
+        if name in (names or []) or (not names and name.startswith(peer + ":")):
+            src = str(item.get("source") or "").upper()
+            sources.setdefault(name, [])
+            if src and src not in sources[name]:
+                sources[name].append(src)
+    if not sources:
+        return []
+    data = irr_graphql("{ recursiveSetMembers(setNames: %s) { rpslPk members } }" % json.dumps(sorted(sources)),
+                       timeout)
+    members = {
+        str(item.get("rpslPk") or "").upper(): sorted(
+            {str(m).upper() for m in item.get("members") or [] if re.fullmatch(r"AS\d+", str(m), re.I)},
+            key=lambda value: int(value[2:]))
+        for item in data.get("recursiveSetMembers") or []
+    }
+    return [{"name": name, "sources": sorted(sources[name]), "members": members.get(name, [])}
+            for name in sorted(sources)]
+
+
 def collect_session_data(asn: str, timeout: float, as_set: str | None = None,
-                         max_members: int = DEFAULT_MAX_SET_MEMBERS, with_prefixes: bool = True) -> dict[str, Any]:
+                         max_members: int = DEFAULT_MAX_SET_MEMBERS, with_prefixes: bool = True,
+                         extra_sets: list[str] | None = None) -> dict[str, Any]:
     """Busca no PeeringDB e no IRR tudo o que a configuracao da sessao precisa."""
     peer = normalize_asn(asn)
     number = int(peer[2:])
@@ -531,6 +564,8 @@ def collect_session_data(asn: str, timeout: float, as_set: str | None = None,
             raise ToolError(f"AS-SET invalido: {as_set}. Use o nome do objeto, ex.: AS-EXEMPLO ou {peer}:AS-CLIENTES")
     else:
         sets = parse_irr_as_sets((pdb or {}).get("irr_as_set"))
+        # Consulta de ASN: soma os AS-SETs do proprio ASN que estao no IRR.
+        sets += [name for name in extra_sets or [] if name not in sets]
 
     result: dict[str, Any] = {
         "asn": peer,
@@ -1783,8 +1818,11 @@ def api_asn_info(payload: dict[str, Any], timeout: float, max_members: int) -> d
                 warnings.append(f"{label} indisponivel: {exc}")
             return default
 
+    # AS-SETs do ASN no IRR (nem sempre o do PeeringDB e o unico ou o mais completo).
+    irr_sets = guarded("IRR (AS-SETs)", lambda: irr_as_set_details(asn, timeout), [])
     with ThreadPoolExecutor(max_workers=5) as pool:
-        f_irr = pool.submit(guarded, "IRR", lambda: collect_session_data(asn, timeout, max_members=max_members), None)
+        f_irr = pool.submit(guarded, "IRR", lambda: collect_session_data(
+            asn, timeout, max_members=max_members, extra_sets=[x["name"] for x in irr_sets]), None)
         f_own = pool.submit(guarded, "IRR (route objects)",
                             lambda: irr_prefixes("asnPrefixes", f"asns: [{number}]", timeout), ([], []))
         # announced-prefixes do RIPEstat e lento para ASNs grandes: espera mais que o timeout padrao.
@@ -1822,6 +1860,29 @@ def api_asn_info(payload: dict[str, Any], timeout: float, max_members: int) -> d
     def capped(items: list[Any]) -> list[Any]:
         return items[:ASN_INFO_MAX_LIST]
 
+    pdb_sets = parse_irr_as_sets(pdb.get("irr_as_set"))
+    details = {x["name"]: x for x in irr_sets}
+    missing = [name for name in pdb_sets if name not in details]
+    if missing and not irr.get("too_large"):
+        for item in guarded("IRR (AS-SET do PeeringDB)", lambda: irr_as_set_details(asn, timeout, missing), []):
+            details[item["name"]] = item
+    set_rows = [{"name": name, "sources": (details.get(name) or {}).get("sources") or [],
+                 "members_total": len((details.get(name) or {}).get("members") or []) if name in details else None,
+                 "peeringdb": name in pdb_sets}
+                for name in irr.get("as_sets") or []]
+    others = [x for x in irr_sets if x["name"] not in pdb_sets]
+    if pdb_sets and others and all(n in details for n in pdb_sets):
+        pdb_total = sum(len((details.get(n) or {}).get("members") or []) for n in pdb_sets if n in details)
+        bigger = [x for x in others if len(x["members"]) > pdb_total]
+        if bigger:
+            warnings.append(
+                f"PeeringDB aponta {', '.join(pdb_sets)}, mas no IRR "
+                + ", ".join(f"{x['name']} tem {len(x['members'])} ASNs" for x in bigger)
+                + ": operadora que monta o filtro pelo PeeringDB nao ve esses ASNs"
+            )
+    in_sets = {m: [x["name"] for x in irr_sets if m in x["members"]] for m in irr.get("members") or []}
+    member_rows = [{"asn": m, "sets": in_sets.get(m) or []} for m in irr.get("members") or []]
+
     family = lambda items, v: sum(1 for p in items if (":" in p) == (v == 6))  # noqa: E731
     return {
         "asn": asn,
@@ -1830,7 +1891,9 @@ def api_asn_info(payload: dict[str, Any], timeout: float, max_members: int) -> d
                                                "info_prefixes4", "info_prefixes6") if pdb.get(k)},
         "rdap": rdap,
         "as_sets": irr.get("as_sets") or [],
+        "as_set_rows": set_rows,
         "members": capped(irr.get("members") or []),
+        "member_rows": capped(member_rows),
         "members_total": len(irr.get("members") or []),
         "too_large": bool(irr.get("too_large")),
         "cone_v4": len(irr.get("prefixes_v4") or []),

@@ -113,7 +113,10 @@ class WebRoutesTest(unittest.TestCase):
 
 def fake_irr(query, timeout):
     if "recursiveSetMembers" in query:
-        return {"recursiveSetMembers": [{"rpslPk": "AS-EXEMPLO", "members": ["AS64500", "AS64501"]}]}
+        sets = {"AS-EXEMPLO": ["AS64500", "AS64501"],
+                "AS64500:AS-ANNOUNCEMENTS": ["AS64500", "AS64501", "AS64502", "AS64503"]}
+        return {"recursiveSetMembers": [{"rpslPk": name, "members": members}
+                                        for name, members in sets.items() if f'"{name}"' in query]}
     if "asSetPrefixes" in query:
         return {"v4": [{"prefixes": ["203.0.113.0/24", "192.0.2.0/24"]}], "v6": []}
     if "asnPrefixes" in query:
@@ -125,6 +128,8 @@ def fake_irr(query, timeout):
             {"source": "RADB", "prefix": "192.0.2.0/24", "rpkiStatus": "not_found"},
             {"source": "REGISTROBR", "prefix": "2001:db8::/32", "rpkiStatus": "not_found"},
         ]}
+    if "rpslPk: [" in query:  # AS-SET pelo nome
+        return {"rpslObjects": [{"rpslPk": "AS-EXEMPLO", "source": "RADB"}]}
     if "rpslObjects" in query:  # AS-SETs que contem o ASN
         return {"rpslObjects": [{"rpslPk": "AS64500:AS-ANNOUNCEMENTS", "source": "TC"},
                                 {"rpslPk": "AS-UPSTREAM-CUSTOMERS", "source": "RADB"}]}
@@ -153,8 +158,16 @@ class AsnInfoTest(unittest.TestCase):
         data = toolkit.api_asn_info({"asn": "as64500"}, 5, 500)
         self.assertEqual(data["asn"], "AS64500")
         self.assertEqual(data["name"], "Exemplo Telecom")
-        self.assertEqual(data["as_sets"], ["AS-EXEMPLO"])
-        self.assertEqual(data["members"], ["AS64500", "AS64501"])
+        # PeeringDB + o AS-SET do proprio ASN no IRR (o fake devolve o mesmo cone para os dois)
+        self.assertEqual(data["as_sets"], ["AS-EXEMPLO", "AS64500:AS-ANNOUNCEMENTS"])
+        self.assertEqual(data["as_set_rows"], [
+            {"name": "AS-EXEMPLO", "sources": ["RADB"], "members_total": 2, "peeringdb": True},
+            {"name": "AS64500:AS-ANNOUNCEMENTS", "sources": ["TC"], "members_total": 4, "peeringdb": False},
+        ])
+        self.assertEqual(data["members"], ["AS64500", "AS64501", "AS64502", "AS64503"])
+        self.assertEqual(data["member_rows"][2], {"asn": "AS64502", "sets": ["AS64500:AS-ANNOUNCEMENTS"]})
+        self.assertTrue(any("PeeringDB aponta AS-EXEMPLO, mas no IRR AS64500:AS-ANNOUNCEMENTS tem 4 ASNs" in w
+                            for w in data["warnings"]))
         self.assertEqual((data["cone_v4"], data["cone_v6"]), (2, 0))
         self.assertEqual((data["own_v4"], data["own_v6"]), (1, 1))
         self.assertEqual(data["announced"], [{"prefix": "198.51.100.0/24", "in_irr": False},

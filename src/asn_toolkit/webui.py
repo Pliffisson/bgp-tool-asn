@@ -1036,9 +1036,11 @@ PAGE = r"""<!DOCTYPE html>
       count: (d) => d.cone_v4 + d.cone_v6,
       empty: (d) => d.too_large ? "AS-SET de operadora (" + nf(d.members_total) + " ASNs): o cone não é expandido."
                                 : d.as_sets.length ? "O AS-SET não tem prefixos no IRR." : "Sem AS-SET no PeeringDB." },
-    members: { label: "ASNs do AS-SET", head: ["ASN"], rows: (d) => d.members.map((a) => ({ asn: a })),
-      key: (r) => r.asn, cells: (r) => { const b = el("button", "link", r.asn); b.type = "button";
-        b.title = "Consultar " + r.asn; b.addEventListener("click", () => consultAsn(r.asn)); return [b]; },
+    members: { label: "ASNs do AS-SET", head: ["ASN", "AS-SETs"],
+      rows: (d) => d.member_rows || d.members.map((a) => ({ asn: a, sets: [] })),
+      key: (r) => r.asn + " " + (r.sets || []).join(" "), cells: (r) => { const b = el("button", "link", r.asn); b.type = "button";
+        b.title = "Consultar " + r.asn; b.addEventListener("click", () => consultAsn(r.asn));
+        return [b, el("span", "mono", (r.sets || []).join(" ") || "–")]; },
       count: (d) => d.members_total, empty: "Sem AS-SET no PeeringDB." },
     ixs: { label: "IXs", head: ["IX", "IPv4", "IPv6", "Porta", "Route server"], rows: (d) => d.ixs,
       key: (r) => r.name + " " + r.ipv4 + " " + r.ipv6,
@@ -1077,7 +1079,14 @@ PAGE = r"""<!DOCTYPE html>
     $("ai-sub").textContent = [r.owner, r.country, r.registered && "registrado em " + r.registered,
                                r.handle].filter(Boolean).join(" · ") || "Sem dados de registro (RDAP)";
     const tags = [];
-    for (const s of d.as_sets) tags.push(el("span", "tag mono", s));
+    for (const s of d.as_set_rows || d.as_sets.map((name) => ({ name }))) {
+      const extra = [s.sources && s.sources.length ? s.sources.join("/") : "",
+                     s.members_total != null ? nf(s.members_total) + (s.members_total === 1 ? " ASN" : " ASNs") : "",
+                     s.peeringdb ? "PeeringDB" : ""].filter(Boolean).join(" · ");
+      const tag = el("span", "tag mono", s.name + (extra ? " · " + extra : ""));
+      tag.title = s.peeringdb ? "AS-SET declarado no PeeringDB" : "AS-SET encontrado no IRR";
+      tags.push(tag);
+    }
     if (p.info_type) tags.push(el("span", "tag", p.info_type));
     if (p.policy_general) tags.push(el("span", "tag", "Política: " + p.policy_general));
     if (p.website && /^https?:\/\//i.test(p.website)) {
@@ -1091,8 +1100,9 @@ PAGE = r"""<!DOCTYPE html>
       stat(nf(d.announced_v4) + " / " + nf(d.announced_v6), "anunciados v4 / v6"),
       stat(nf(d.announced_without_irr), "anunciados sem objeto no IRR", d.announced_without_irr ? "warn" : ""),
       stat(nf(d.own_v4) + " / " + nf(d.own_v6), "route objects v4 / v6"),
-      stat(d.too_large ? "operadora" : nf(d.cone_v4) + " / " + nf(d.cone_v6), "cone do AS-SET v4 / v6"),
-      stat(nf(d.members_total), "ASNs no AS-SET"),
+      stat(d.too_large ? "operadora" : nf(d.cone_v4) + " / " + nf(d.cone_v6),
+           d.as_sets.length > 1 ? "cone dos AS-SETs v4 / v6" : "cone do AS-SET v4 / v6"),
+      stat(nf(d.members_total), d.as_sets.length > 1 ? "ASNs nos AS-SETs" : "ASNs no AS-SET"),
       stat(nf(d.ixs.length), "IXs (PeeringDB)"),
       stat(pdbDecl, "declarado no PeeringDB v4 / v6"),
     );
