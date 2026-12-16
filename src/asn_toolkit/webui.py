@@ -498,6 +498,7 @@ PAGE = r"""<!DOCTYPE html>
       <h2>Dados encontrados</h2>
       <p class="peer-name" id="sum-name"></p>
       <p class="muted" id="sum-source"></p>
+      <p class="muted hidden" id="sum-irr"></p>
       <div class="stats">
         <div class="stat"><b id="sum-asns">0</b><span>ASNs no cone</span></div>
         <div class="stat"><b id="sum-v4">0</b><span>prefixos IPv4 no IRR</span></div>
@@ -770,10 +771,22 @@ PAGE = r"""<!DOCTYPE html>
   $("vendor").addEventListener("change", syncVendorFields);
   $("use_profile").addEventListener("change", syncVendorFields);
 
+  function withSource(p) {
+    const src = (lookup.prefix_sources || {})[p];
+    if (!src) return p;
+    const weak = (lookup.weak_prefixes || []).includes(p) ? "  (sem ROA)" : "";
+    return p.padEnd(20) + " " + src.join(" ") + weak;
+  }
   function renderSummary() {
     show($("summary"), true);
     $("sum-name").textContent = lookup.asn + (lookup.name ? " · " + lookup.name : "");
     $("sum-source").textContent = "Fonte: " + lookup.source;
+    const counts = Object.entries(lookup.source_counts || {});
+    $("sum-irr").textContent = counts.length
+      ? "Bancos IRR: " + counts.map(([name, n]) => name + " " + n).join(" · ")
+        + ((lookup.weak_prefixes || []).length ? " · " + lookup.weak_prefixes.length + " sem ROA fora de RIR/Registro.br" : "")
+      : "";
+    show($("sum-irr"), counts.length > 0);
     $("sum-asns").textContent = lookup.members.length.toLocaleString("pt-BR");
     $("sum-v4").textContent = lookup.prefixes_v4.length.toLocaleString("pt-BR");
     $("sum-v6").textContent = lookup.prefixes_v6.length.toLocaleString("pt-BR");
@@ -781,8 +794,8 @@ PAGE = r"""<!DOCTYPE html>
     $("sum-pdb").textContent = (p.info_prefixes4 ?? "–") + " / " + (p.info_prefixes6 ?? "–");
     setList($("sum-warn"), lookup.warnings || []);
     const lists = ["ASNs (" + lookup.members.length + "):", lookup.members.join(" "), "",
-                   "IPv4 (" + lookup.prefixes_v4.length + "):", ...lookup.prefixes_v4, "",
-                   "IPv6 (" + lookup.prefixes_v6.length + "):", ...lookup.prefixes_v6];
+                   "IPv4 (" + lookup.prefixes_v4.length + "):", ...lookup.prefixes_v4.map(withSource), "",
+                   "IPv6 (" + lookup.prefixes_v6.length + "):", ...lookup.prefixes_v6.map(withSource)];
     $("sum-lists").textContent = lists.join("\n");
   }
 
@@ -1003,8 +1016,10 @@ PAGE = r"""<!DOCTYPE html>
       key: (r) => r.prefix, cells: (r) => [el("span", "mono", r.prefix),
         badge(r.in_irr ? ["com objeto", "ok"] : ["sem objeto", "warn"])],
       count: (d) => d.announced_v4 + d.announced_v6, empty: "Nenhum prefixo anunciado nas últimas 2 semanas (RIPEstat)." },
-    routes: { label: "Route objects", head: ["Prefixo", "Anúncio"], rows: (d) => d.route_objects,
-      key: (r) => r.prefix, cells: (r) => [el("span", "mono", r.prefix),
+    routes: { label: "Route objects", head: ["Prefixo", "Fontes", "RPKI", "Anúncio"], rows: (d) => d.route_objects,
+      key: (r) => r.prefix + " " + (r.sources || []).join(" "), cells: (r) => [el("span", "mono", r.prefix),
+        el("span", "mono", (r.sources || []).join(" ") || "–"),
+        badge(r.rpki === "valid" ? ["com ROA", "ok"] : r.weak ? ["sem ROA", "warn"] : [r.rpki ? "sem ROA" : "–", "neutral"]),
         badge(r.announced ? ["anunciado", "ok"] : ["não anunciado", "neutral"])],
       count: (d) => d.own_v4 + d.own_v6, empty: "Nenhum route/route6 com este ASN como origem no IRR." },
     cone: { label: "Cone do AS-SET", head: ["Prefixo"], rows: (d) => d.cone.map((p) => ({ prefix: p })),

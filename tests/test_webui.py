@@ -118,6 +118,13 @@ def fake_irr(query, timeout):
         return {"v4": [{"prefixes": ["203.0.113.0/24", "192.0.2.0/24"]}], "v6": []}
     if "asnPrefixes" in query:
         return {"v4": [{"prefixes": ["203.0.113.0/24"]}], "v6": [{"prefixes": ["2001:db8::/32"]}]}
+    if "RPSLRoute" in query:  # route objects com fonte e RPKI
+        return {"rpslObjects": [
+            {"source": "TC", "prefix": "203.0.113.0/24", "rpkiStatus": "valid"},
+            {"source": "RADB", "prefix": "203.0.113.0/24", "rpkiStatus": "valid"},
+            {"source": "RADB", "prefix": "192.0.2.0/24", "rpkiStatus": "not_found"},
+            {"source": "REGISTROBR", "prefix": "2001:db8::/32", "rpkiStatus": "not_found"},
+        ]}
     if "rpslObjects" in query:  # AS-SETs que contem o ASN
         return {"rpslObjects": [{"rpslPk": "AS64500:AS-ANNOUNCEMENTS", "source": "TC"},
                                 {"rpslPk": "AS-UPSTREAM-CUSTOMERS", "source": "RADB"}]}
@@ -153,7 +160,10 @@ class AsnInfoTest(unittest.TestCase):
         self.assertEqual(data["announced"], [{"prefix": "198.51.100.0/24", "in_irr": False},
                                              {"prefix": "203.0.113.0/24", "in_irr": True}])
         self.assertEqual(data["announced_without_irr"], 1)
-        self.assertIn({"prefix": "2001:db8::/32", "announced": False}, data["route_objects"])
+        self.assertIn({"prefix": "2001:db8::/32", "announced": False, "sources": ["REGISTROBR"],
+                       "rpki": "not_found", "weak": False}, data["route_objects"])
+        self.assertIn({"prefix": "203.0.113.0/24", "announced": True, "sources": ["RADB", "TC"],
+                       "rpki": "valid", "weak": False}, data["route_objects"])
         self.assertEqual(data["ixs"][0]["speed"], 10000)
         self.assertEqual(data["rdap"]["owner"], "Exemplo Telecom Ltda")
         self.assertEqual(data["rdap"]["registered"], "2010-05-04")
@@ -223,6 +233,41 @@ class AsSetFieldTest(unittest.TestCase):
         with mock.patch.object(toolkit, "irr_graphql", failing):
             data = toolkit.collect_session_data("AS64500", 5)
         self.assertEqual(data["prefixes_v4"], ["203.0.113.0/24"])
+
+
+class IrrSourcesTest(unittest.TestCase):
+    """Fonte e RPKI dos route objects: so avisa, nunca tira prefixo da lista."""
+
+    def setUp(self):
+        patch_sources(self, FakeSources(json_routes={
+            "/api/net": {"data": [{"id": 7, "name": "Cliente", "irr_as_set": "AS-EXEMPLO"}]}}))
+        patcher = mock.patch.object(toolkit, "irr_graphql", fake_irr)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_weak_prefix_is_kept_and_warned(self):
+        data = toolkit.collect_session_data("AS64500", 5)
+        self.assertEqual(data["prefixes_v4"], ["192.0.2.0/24", "203.0.113.0/24"])  # nada removido
+        self.assertEqual(data["weak_prefixes"], ["192.0.2.0/24"])
+        self.assertEqual(data["prefix_sources"]["203.0.113.0/24"], ["RADB", "TC"])
+        self.assertEqual(data["source_counts"], {"RADB": 2, "TC": 1})
+        warn = [w for w in data["warnings"] if "sem ROA" in w]
+        self.assertEqual(len(warn), 1)
+        self.assertIn("so em RADB", warn[0])
+
+    def test_authoritative_source_without_roa_is_not_weak(self):
+        routes = toolkit.irr_source_report(["2001:db8::/32"], ["AS64500"], 5, [])
+        self.assertEqual(routes["weak_prefixes"], [])
+
+    def test_source_failure_is_a_warning(self):
+        def broken(query, timeout):
+            if "RPSLRoute" in query:
+                raise toolkit.ToolError("Timeout ao consultar rr.ntt.net")
+            return fake_irr(query, timeout)
+        with mock.patch.object(toolkit, "irr_graphql", broken):
+            data = toolkit.collect_session_data("AS64500", 5)
+        self.assertEqual(data["prefixes_v4"], ["192.0.2.0/24", "203.0.113.0/24"])
+        self.assertTrue(any("Fontes dos route objects indisponiveis" in w for w in data["warnings"]))
 
 
 if __name__ == "__main__":

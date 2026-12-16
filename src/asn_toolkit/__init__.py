@@ -419,6 +419,72 @@ def irr_prefixes(field_name: str, argument: str, timeout: float) -> tuple[list[s
     return v4, v6
 
 
+# Fontes que conferem quem e dono do bloco antes de aceitar o route object:
+# RIRs, o IRR do Registro.br e os objetos que o IRRd gera a partir das ROAs (RPKI).
+# RADB, TC, ALTDB e afins aceitam registro de qualquer cliente pagante/membro.
+IRR_AUTHORITATIVE = {"RPKI", "LACNIC", "REGISTROBR", "RIPE", "ARIN", "APNIC", "AFRINIC"}
+
+
+def irr_route_sources(asns: list[str], timeout: float) -> dict[str, dict[str, Any]]:
+    """{prefixo: {"sources": [...], "rpki": "valid|not_found|..."}} dos route objects dos ASNs.
+
+    O IRRd da NTT ja esconde route objects RPKI invalidos; o que sobra e valido
+    (bate com uma ROA) ou not_found (nao ha ROA para o bloco).
+    """
+    numbers = [a[2:] for a in asns if re.fullmatch(r"AS\d{1,10}", a)]
+    if not numbers:
+        return {}
+    data = irr_graphql(
+        '{ rpslObjects(asn: [%s], objectClass: ["route", "route6"]) { source '
+        "... on RPSLRoute { prefix rpkiStatus } ... on RPSLRoute6 { prefix rpkiStatus } } }"
+        % ", ".join(numbers), timeout,
+    )
+    out: dict[str, dict[str, Any]] = {}
+    for item in data.get("rpslObjects") or []:
+        prefix = str(item.get("prefix") or "")
+        if not prefix:
+            continue
+        entry = out.setdefault(prefix, {"sources": set(), "rpki": "not_found"})
+        entry["sources"].add(str(item.get("source") or "?").upper())
+        if item.get("rpkiStatus") == "valid":
+            entry["rpki"] = "valid"
+    return {p: {"sources": sorted(e["sources"]), "rpki": e["rpki"]} for p, e in out.items()}
+
+
+def irr_source_report(prefixes: list[str], members: list[str], timeout: float,
+                      warnings: list[str]) -> dict[str, Any]:
+    """Fonte e RPKI de cada prefixo aceito, e os que so dependem de IRR nao autoritativo sem ROA."""
+    try:
+        routes = irr_route_sources(members, timeout)
+    except ToolError as exc:
+        warnings.append(f"Fontes dos route objects indisponiveis: {exc}")
+        return {"prefix_sources": {}, "source_counts": {}, "weak_prefixes": []}
+    sources: dict[str, list[str]] = {}
+    counts: dict[str, int] = {}
+    weak: list[str] = []
+    for prefix in prefixes:
+        info = routes.get(prefix)
+        if not info:
+            continue
+        sources[prefix] = info["sources"]
+        for name in info["sources"]:
+            counts[name] = counts.get(name, 0) + 1
+        if info["rpki"] != "valid" and not IRR_AUTHORITATIVE & set(info["sources"]):
+            weak.append(prefix)
+    if weak:
+        names = sorted({n for p in weak for n in sources[p]})
+        sample = ", ".join(weak[:5]) + (f" e mais {len(weak) - 5}" if len(weak) > 5 else "")
+        warnings.append(
+            f"{len(weak)} prefixo(s) so em {'/'.join(names)} e sem ROA: {sample}. Continuam aceitos, mas "
+            "essas fontes nao conferem o dono do bloco; peca ao cliente para criar a ROA no RPKI"
+        )
+    return {
+        "prefix_sources": sources,
+        "source_counts": dict(sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))),
+        "weak_prefixes": weak,
+    }
+
+
 def irr_own_as_sets(peer: str, timeout: float) -> list[str]:
     """AS-SETs hierarquicos do proprio ASN (AS64500:AS-...) que o contem, com a fonte. Falha = lista vazia."""
     try:
@@ -531,6 +597,8 @@ def collect_session_data(asn: str, timeout: float, as_set: str | None = None,
     result["prefixes_v4"], result["prefixes_v6"] = v4, v6
     if not v4 and not v6:
         warnings.append("Nenhum route/route6 encontrado no IRR: o cliente precisa registrar os prefixos antes")
+    else:
+        result.update(irr_source_report(v4 + v6, result["members"], timeout, warnings))
     return result
 
 
@@ -1713,14 +1781,16 @@ def api_asn_info(payload: dict[str, Any], timeout: float, max_members: int) -> d
                 warnings.append(f"{label} indisponivel: {exc}")
             return default
 
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    with ThreadPoolExecutor(max_workers=5) as pool:
         f_irr = pool.submit(guarded, "IRR", lambda: collect_session_data(asn, timeout, max_members=max_members), None)
         f_own = pool.submit(guarded, "IRR (route objects)",
                             lambda: irr_prefixes("asnPrefixes", f"asns: [{number}]", timeout), ([], []))
         # announced-prefixes do RIPEstat e lento para ASNs grandes: espera mais que o timeout padrao.
         f_ann = pool.submit(guarded, "RIPEstat", lambda: get_announced_prefixes(asn, max(timeout, 30.0)), [])
         f_rdap = pool.submit(guarded, "RDAP", lambda: rdap_summary(rdap_lookup(asn, timeout)), {})
+        f_src = pool.submit(guarded, "IRR (fontes)", lambda: irr_route_sources([asn], timeout), {})
         irr, (own_v4, own_v6), announced, rdap = f_irr.result(), f_own.result(), f_ann.result(), f_rdap.result()
+        route_sources = f_src.result()
 
     irr = irr or {"name": "", "as_sets": [], "members": [], "prefixes_v4": [], "prefixes_v6": [],
                   "too_large": False, "source": "", "peeringdb": {}, "warnings": []}
@@ -1738,7 +1808,14 @@ def api_asn_info(payload: dict[str, Any], timeout: float, max_members: int) -> d
     registered = own | cone_set
     announced_rows = [{"prefix": p, "in_irr": p in registered} for p in announced]
     announced_set = set(announced)
-    own_rows = [{"prefix": p, "announced": p in announced_set} for p in own_v4 + own_v6]
+    own_rows = []
+    for p in own_v4 + own_v6:
+        info = route_sources.get(p) or {"sources": [], "rpki": ""}
+        own_rows.append({
+            "prefix": p, "announced": p in announced_set, "sources": info["sources"], "rpki": info["rpki"],
+            "weak": bool(info["sources"]) and info["rpki"] != "valid"
+            and not IRR_AUTHORITATIVE & set(info["sources"]),
+        })
 
     def capped(items: list[Any]) -> list[Any]:
         return items[:ASN_INFO_MAX_LIST]
