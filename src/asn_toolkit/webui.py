@@ -132,13 +132,13 @@ PAGE = r"""<!DOCTYPE html>
   .segmented button[aria-pressed="true"] { background: var(--panel); color: var(--ink); font-weight: 600;
                                            box-shadow: 0 0 0 1px var(--line); }
   .segmented button span { margin-left: 4px; font-variant-numeric: tabular-nums; color: var(--muted); }
-  .table-wrap { overflow-x: auto; margin: 0 -18px -18px; }
+  .table-wrap { overflow-x: auto; margin: 0 -20px -20px; }
   table { width: 100%; border-collapse: collapse; font-size: 14px; }
   th { text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); padding: 8px 12px;
        border-bottom: 1px solid var(--line); white-space: nowrap; }
   td { padding: 10px 12px; border-top: 1px solid var(--line); vertical-align: top; }
   tbody tr:first-child td { border-top: 0; }
-  th:first-child, td:first-child { padding-left: 18px; } th:last-child, td:last-child { padding-right: 18px; }
+  th:first-child, td:first-child { padding-left: 20px; } th:last-child, td:last-child { padding-right: 20px; }
   td .sub { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
   .badge { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 999px;
            font-size: 12px; font-weight: 600; white-space: nowrap; }
@@ -206,6 +206,27 @@ PAGE = r"""<!DOCTYPE html>
           border-radius: 999px; background: var(--ok-bg); color: var(--ok); font-size: 12px; font-weight: 600; }
   .chip svg { width: 14px; height: 14px; }
   @media (max-width: 520px) { .type-grid { grid-template-columns: 1fr; } }
+  .search-row { display: flex; gap: 8px; margin-top: 14px; }
+  .search-row input { flex: 1; font-family: var(--mono); }
+  .search-row button { margin: 0; white-space: nowrap; }
+  .asn-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+  .asn-head h2 { margin: 0; font-size: 18px; }
+  .asn-head p { margin: 2px 0 0; }
+  .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .tag { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px; font-size: 12px;
+         font-weight: 600; background: var(--bg); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line);
+         text-decoration: none; }
+  a.tag { color: var(--accent); }
+  .tag.mono { font-family: var(--mono); font-weight: 500; }
+  .tabs-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+               margin: 18px 0 12px; }
+  .tabs-head input { width: 220px; padding: 7px 10px; font-family: var(--mono); font-size: 13px; }
+  .segmented { flex-wrap: wrap; }
+  button.link { margin: 0; padding: 0; background: none; color: var(--accent); font: inherit; font-family: var(--mono);
+                font-size: 13px; font-weight: 500; }
+  button.link:hover { text-decoration: underline; filter: none; }
+  .table-foot { margin: 0; padding: 10px 20px 14px; color: var(--muted); font-size: 12px; }
+  .stats .stat.warn b { color: var(--warn-ink); }
 </style>
 </head>
 <body>
@@ -241,6 +262,36 @@ PAGE = r"""<!DOCTYPE html>
   </div>
   <div id="ov-error" class="msg error hidden" role="alert"></div>
   <div id="ov-stale" class="msg warn hidden"></div>
+
+  <div class="stack">
+  <section>
+    <div class="card-head">
+      <span class="step-num" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
+      <div><h2>Consultar ASN</h2><p>IRR, prefixos anunciados, PeeringDB e RDAP de qualquer cliente ou operadora</p></div>
+    </div>
+    <form id="asn-form" class="search-row" autocomplete="off" role="search">
+      <input id="asn-q" placeholder="AS64500" aria-label="ASN para consultar" required inputmode="text">
+      <button type="submit" id="asn-btn">Consultar</button>
+    </form>
+    <div id="asn-error" class="msg error hidden" role="alert"></div>
+  </section>
+
+  <section id="asn-result" class="hidden" aria-live="polite">
+    <div class="asn-head">
+      <div><h2 id="ai-title"></h2><p class="muted" id="ai-sub"></p><div class="tags" id="ai-tags"></div></div>
+      <button type="button" class="secondary" id="ai-close">Fechar</button>
+    </div>
+    <div id="ai-warn" class="msg warn hidden"><ul class="warnings"></ul></div>
+    <div class="stats" id="ai-stats" style="margin-top:16px"></div>
+    <div class="tabs-head">
+      <div class="segmented" role="group" aria-label="Lista exibida" id="ai-tabs"></div>
+      <input id="ai-filter" type="search" placeholder="Filtrar" aria-label="Filtrar a lista">
+    </div>
+    <div class="table-wrap">
+      <table><thead><tr id="ai-thead"></tr></thead><tbody id="ai-rows"></tbody></table>
+      <p class="table-foot" id="ai-foot"></p>
+    </div>
+  </section>
 
   <section id="ov-empty" class="hidden">
     <h2>Nenhum check ainda</h2>
@@ -286,6 +337,7 @@ PAGE = r"""<!DOCTYPE html>
         <button type="button" class="secondary" id="src-btn" style="margin-top:12px">Testar fontes</button>
       </section>
     </div>
+  </div>
   </div>
 </div>
 
@@ -829,6 +881,127 @@ PAGE = r"""<!DOCTYPE html>
       btn.disabled = false; btn.textContent = "Testar fontes";
     }
   });
+
+  // ---- Consulta de ASN: IRR, RIPEstat, PeeringDB e RDAP ----
+  const ROW_LIMIT = 500;
+  let asnInfo = null, asnTab = "announced";
+  const speed = (m) => m >= 1000 ? (m / 1000).toLocaleString("pt-BR") + "G" : m + "M";
+  const TABS = {
+    announced: { label: "Anunciados", head: ["Prefixo", "IRR"], rows: (d) => d.announced,
+      key: (r) => r.prefix, cells: (r) => [el("span", "mono", r.prefix),
+        badge(r.in_irr ? ["com objeto", "ok"] : ["sem objeto", "warn"])],
+      count: (d) => d.announced_v4 + d.announced_v6, empty: "Nenhum prefixo anunciado nas últimas 2 semanas (RIPEstat)." },
+    routes: { label: "Route objects", head: ["Prefixo", "Anúncio"], rows: (d) => d.route_objects,
+      key: (r) => r.prefix, cells: (r) => [el("span", "mono", r.prefix),
+        badge(r.announced ? ["anunciado", "ok"] : ["não anunciado", "neutral"])],
+      count: (d) => d.own_v4 + d.own_v6, empty: "Nenhum route/route6 com este ASN como origem no IRR." },
+    cone: { label: "Cone do AS-SET", head: ["Prefixo"], rows: (d) => d.cone.map((p) => ({ prefix: p })),
+      key: (r) => r.prefix, cells: (r) => [el("span", "mono", r.prefix)],
+      count: (d) => d.cone_v4 + d.cone_v6,
+      empty: (d) => d.too_large ? "AS-SET de operadora (" + nf(d.members_total) + " ASNs): o cone não é expandido."
+                                : d.as_sets.length ? "O AS-SET não tem prefixos no IRR." : "Sem AS-SET no PeeringDB." },
+    members: { label: "ASNs do AS-SET", head: ["ASN"], rows: (d) => d.members.map((a) => ({ asn: a })),
+      key: (r) => r.asn, cells: (r) => { const b = el("button", "link", r.asn); b.type = "button";
+        b.title = "Consultar " + r.asn; b.addEventListener("click", () => consultAsn(r.asn)); return [b]; },
+      count: (d) => d.members_total, empty: "Sem AS-SET no PeeringDB." },
+    ixs: { label: "IXs", head: ["IX", "IPv4", "IPv6", "Porta", "Route server"], rows: (d) => d.ixs,
+      key: (r) => r.name + " " + r.ipv4 + " " + r.ipv6,
+      cells: (r) => [el("span", null, r.name), el("span", "mono", r.ipv4 || "–"), el("span", "mono", r.ipv6 || "–"),
+        el("span", "mono", r.speed ? speed(r.speed) : "–"), badge(r.rs_peer ? ["sim", "ok"] : ["não", "neutral"])],
+      count: (d) => d.ixs.length, empty: "Sem IXs no PeeringDB." },
+  };
+
+  function stat(value, label, cls) {
+    const d = el("div", "stat" + (cls ? " " + cls : ""));
+    d.append(el("b", null, value), el("span", null, label));
+    return d;
+  }
+
+  async function consultAsn(value) {
+    $("asn-q").value = value;
+    const btn = $("asn-btn");
+    btn.disabled = true; btn.textContent = "Consultando… (IRR pode levar até 1 min)";
+    error($("asn-error"), "");
+    try {
+      asnInfo = await api("/api/asn", { asn: value });
+      asnTab = "announced"; $("ai-filter").value = "";
+      renderAsn();
+      $("asn-result").scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (e) {
+      error($("asn-error"), e.message);
+    } finally {
+      btn.disabled = false; btn.textContent = "Consultar";
+    }
+  }
+
+  function renderAsn() {
+    const d = asnInfo, r = d.rdap || {}, p = d.peeringdb || {};
+    show($("asn-result"), true);
+    $("ai-title").textContent = d.asn + (d.name ? " · " + d.name : "");
+    $("ai-sub").textContent = [r.owner, r.country, r.registered && "registrado em " + r.registered,
+                               r.handle].filter(Boolean).join(" · ") || "Sem dados de registro (RDAP)";
+    const tags = [];
+    for (const s of d.as_sets) tags.push(el("span", "tag mono", s));
+    if (p.info_type) tags.push(el("span", "tag", p.info_type));
+    if (p.policy_general) tags.push(el("span", "tag", "Política: " + p.policy_general));
+    if (p.website && /^https?:\/\//i.test(p.website)) {
+      const a = el("a", "tag", "Site"); a.href = p.website; a.target = "_blank"; a.rel = "noopener noreferrer";
+      tags.push(a);
+    }
+    $("ai-tags").replaceChildren(...tags);
+    setList($("ai-warn"), d.warnings || []);
+    const pdbDecl = (p.info_prefixes4 ?? "–") + " / " + (p.info_prefixes6 ?? "–");
+    $("ai-stats").replaceChildren(
+      stat(nf(d.announced_v4) + " / " + nf(d.announced_v6), "anunciados v4 / v6"),
+      stat(nf(d.announced_without_irr), "anunciados sem objeto no IRR", d.announced_without_irr ? "warn" : ""),
+      stat(nf(d.own_v4) + " / " + nf(d.own_v6), "route objects v4 / v6"),
+      stat(d.too_large ? "operadora" : nf(d.cone_v4) + " / " + nf(d.cone_v6), "cone do AS-SET v4 / v6"),
+      stat(nf(d.members_total), "ASNs no AS-SET"),
+      stat(nf(d.ixs.length), "IXs (PeeringDB)"),
+      stat(pdbDecl, "declarado no PeeringDB v4 / v6"),
+    );
+    renderAsnTabs();
+    renderAsnRows();
+  }
+
+  function renderAsnTabs() {
+    $("ai-tabs").replaceChildren(...Object.entries(TABS).map(([key, t]) => {
+      const b = el("button", null, t.label);
+      b.type = "button";
+      b.setAttribute("aria-pressed", String(asnTab === key));
+      b.append(el("span", null, nf(t.count(asnInfo))));
+      b.addEventListener("click", () => { asnTab = key; renderAsnTabs(); renderAsnRows(); });
+      return b;
+    }));
+  }
+
+  function renderAsnRows() {
+    const t = TABS[asnTab], all = t.rows(asnInfo);
+    const q = $("ai-filter").value.trim().toLowerCase();
+    const rows = q ? all.filter((r) => t.key(r).toLowerCase().includes(q)) : all;
+    $("ai-thead").replaceChildren(...t.head.map((h) => { const th = el("th", null, h); th.scope = "col"; return th; }));
+    if (!rows.length) {
+      const msg = q ? "Nada encontrado para o filtro." : (typeof t.empty === "function" ? t.empty(asnInfo) : t.empty);
+      const td = el("td", "no-rows", msg); td.colSpan = t.head.length;
+      const tr = el("tr"); tr.append(td);
+      $("ai-rows").replaceChildren(tr);
+    } else {
+      $("ai-rows").replaceChildren(...rows.slice(0, ROW_LIMIT).map((r) => {
+        const tr = el("tr");
+        for (const c of t.cells(r)) { const td = el("td"); td.append(c); tr.append(td); }
+        return tr;
+      }));
+    }
+    const total = t.count(asnInfo), notes = [];
+    if (rows.length > ROW_LIMIT) notes.push("Mostrando " + nf(ROW_LIMIT) + " de " + nf(rows.length) + ". Use o filtro para achar um prefixo.");
+    if (total > all.length && asnTab !== "ixs") notes.push("Lista limitada a " + nf(asnInfo.max_list) + " itens de " + nf(total) + ".");
+    $("ai-foot").textContent = notes.join(" ");
+    show($("ai-foot"), notes.length > 0);
+  }
+
+  $("asn-form").addEventListener("submit", (ev) => { ev.preventDefault(); consultAsn($("asn-q").value.trim()); });
+  $("ai-filter").addEventListener("input", renderAsnRows);
+  $("ai-close").addEventListener("click", () => { show($("asn-result"), false); asnInfo = null; });
 
   // ---- Navegação por hash: #/ (visão geral) e #/gerador ----
   const VIEWS = { "": ["overview", "Visão geral"], "gerador": ["generator", "Gerador BGP"] };

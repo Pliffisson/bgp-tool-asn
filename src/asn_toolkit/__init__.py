@@ -24,6 +24,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -166,7 +167,7 @@ def fetch_json(url: str, timeout: float) -> HttpResult:
     request = urllib.request.Request(
         url,
         headers={
-            "Accept": "application/json",
+            "Accept": "application/rdap+json, application/json",  # rdap+json: LACNIC/registro.br recusam so JSON
             "User-Agent": "asn-toolkit/1.0 (+https://github.com/local/asn-toolkit)",
         },
     )
@@ -344,7 +345,12 @@ def rdap_lookup(resource: str, timeout: float) -> dict[str, Any]:
 def peeringdb_net(asn: str, timeout: float) -> dict[str, Any] | None:
     clean = normalize_asn(asn).removeprefix("AS")
     url = "https://www.peeringdb.com/api/net?" + urllib.parse.urlencode({"asn": clean})
-    data = fetch_json(url, timeout).data.get("data", [])
+    try:
+        data = fetch_json(url, timeout).data.get("data", [])
+    except ToolError as exc:
+        if "HTTP 404" in str(exc):  # o PeeringDB responde 404 para ASN sem cadastro
+            return None
+        raise
     return data[0] if data else None
 
 
@@ -445,7 +451,8 @@ def collect_session_data(asn: str, timeout: float, as_set: str | None = None,
         "too_large": False,
         "peeringdb": {
             key: (pdb or {}).get(key)
-            for key in ("info_prefixes4", "info_prefixes6", "info_type", "policy_general", "irr_as_set", "website")
+            for key in ("id", "info_prefixes4", "info_prefixes6", "info_type", "policy_general", "irr_as_set",
+                        "website")
         },
         "warnings": warnings,
     }
@@ -1552,6 +1559,8 @@ class WebHandler(BaseHTTPRequestHandler):
             payload = self.read_payload()
             if path == "/api/lookup":
                 self.send_json(200, api_lookup(payload, self.timeout_seconds, self.max_members))
+            elif path == "/api/asn":
+                self.send_json(200, api_asn_info(payload, self.timeout_seconds, self.max_members))
             elif path == "/api/generate":
                 self.send_json(200, api_generate(payload, self.profile if payload.get("use_profile") else None))
             else:
@@ -1615,6 +1624,113 @@ def api_overview(snapshot_path: str) -> dict[str, Any]:
         "ipv6": family[6],
         "upstreams": sorted({asn for row in rows for asn, _ in row.get("upstreams", [])}),
         "results": rows,
+    }
+
+
+def rdap_summary(data: dict[str, Any]) -> dict[str, Any]:
+    """Campos uteis de uma resposta RDAP de autnum (dono, pais, datas)."""
+    def vcard_name(entity: dict[str, Any]) -> str:
+        vcard = entity.get("vcardArray")
+        if isinstance(vcard, list) and len(vcard) > 1 and isinstance(vcard[1], list):
+            for item in vcard[1]:
+                if isinstance(item, list) and len(item) > 3 and item[0] == "fn":
+                    return str(item[3])
+        return ""
+
+    owner = ""
+    for entity in data.get("entities") or []:
+        if isinstance(entity, dict) and "registrant" in (entity.get("roles") or []):
+            owner = vcard_name(entity)
+            if owner:
+                break
+    events = {str(e.get("eventAction")): str(e.get("eventDate", ""))[:10]
+              for e in data.get("events") or [] if isinstance(e, dict)}
+    return {
+        "handle": str(data.get("handle") or ""),
+        "name": str(data.get("name") or ""),
+        "owner": owner,
+        "country": str(data.get("country") or ""),
+        "registered": events.get("registration", ""),
+        "changed": events.get("last changed", ""),
+    }
+
+
+ASN_INFO_MAX_LIST = 5000  # itens por lista enviados ao navegador
+
+
+def api_asn_info(payload: dict[str, Any], timeout: float, max_members: int) -> dict[str, Any]:
+    """Tudo sobre um ASN para o painel: IRR, anuncios (RIPEstat), PeeringDB e RDAP."""
+    raw = str(payload.get("asn") or "").strip()
+    if not re.fullmatch(r"(?:AS)?\d{1,10}", raw, re.I):
+        raise ToolError("Informe um ASN, ex: AS64500")
+    asn = normalize_asn(raw)
+    number = int(asn[2:])
+    warnings: list[str] = []
+
+    def guarded(label: str, fn: Any, default: Any) -> Any:
+        try:
+            return fn()
+        except (ToolError, OSError, ValueError) as exc:
+            if "HTTP 404" in str(exc):
+                warnings.append(f"{label}: nada encontrado para {asn}")
+            else:
+                warnings.append(f"{label} indisponivel: {exc}")
+            return default
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        f_irr = pool.submit(guarded, "IRR", lambda: collect_session_data(asn, timeout, max_members=max_members), None)
+        f_own = pool.submit(guarded, "IRR (route objects)",
+                            lambda: irr_prefixes("asnPrefixes", f"asns: [{number}]", timeout), ([], []))
+        # announced-prefixes do RIPEstat e lento para ASNs grandes: espera mais que o timeout padrao.
+        f_ann = pool.submit(guarded, "RIPEstat", lambda: get_announced_prefixes(asn, max(timeout, 30.0)), [])
+        f_rdap = pool.submit(guarded, "RDAP", lambda: rdap_summary(rdap_lookup(asn, timeout)), {})
+        irr, (own_v4, own_v6), announced, rdap = f_irr.result(), f_own.result(), f_ann.result(), f_rdap.result()
+
+    irr = irr or {"name": "", "as_sets": [], "members": [], "prefixes_v4": [], "prefixes_v6": [],
+                  "too_large": False, "source": "", "peeringdb": {}, "warnings": []}
+    warnings = irr.get("warnings", []) + warnings
+    pdb = irr.get("peeringdb") or {}
+    ixs: list[dict[str, Any]] = []
+    if pdb.get("id"):
+        lans = guarded("PeeringDB (IXs)", lambda: peeringdb_ix_lans(int(pdb["id"]), timeout), [])
+        ixs = sorted(({"name": str(x.get("name") or ""), "ipv4": x.get("ipaddr4") or "", "ipv6": x.get("ipaddr6") or "",
+                       "speed": int(x.get("speed") or 0), "rs_peer": bool(x.get("is_rs_peer"))}
+                      for x in lans if isinstance(x, dict)), key=lambda x: x["name"].lower())
+
+    own = set(own_v4) | set(own_v6)
+    cone_set = set(irr.get("prefixes_v4") or []) | set(irr.get("prefixes_v6") or [])
+    registered = own | cone_set
+    announced_rows = [{"prefix": p, "in_irr": p in registered} for p in announced]
+    announced_set = set(announced)
+    own_rows = [{"prefix": p, "announced": p in announced_set} for p in own_v4 + own_v6]
+
+    def capped(items: list[Any]) -> list[Any]:
+        return items[:ASN_INFO_MAX_LIST]
+
+    family = lambda items, v: sum(1 for p in items if (":" in p) == (v == 6))  # noqa: E731
+    return {
+        "asn": asn,
+        "name": irr.get("name") or rdap.get("name") or "",
+        "peeringdb": {k: pdb.get(k) for k in ("info_type", "policy_general", "website",
+                                               "info_prefixes4", "info_prefixes6") if pdb.get(k)},
+        "rdap": rdap,
+        "as_sets": irr.get("as_sets") or [],
+        "members": capped(irr.get("members") or []),
+        "members_total": len(irr.get("members") or []),
+        "too_large": bool(irr.get("too_large")),
+        "cone_v4": len(irr.get("prefixes_v4") or []),
+        "cone_v6": len(irr.get("prefixes_v6") or []),
+        "cone": capped((irr.get("prefixes_v4") or []) + (irr.get("prefixes_v6") or [])),
+        "own_v4": len(own_v4),
+        "own_v6": len(own_v6),
+        "route_objects": capped(own_rows),
+        "announced_v4": family(announced, 4),
+        "announced_v6": family(announced, 6),
+        "announced": capped(announced_rows),
+        "announced_without_irr": sum(1 for row in announced_rows if not row["in_irr"]),
+        "ixs": ixs,
+        "max_list": ASN_INFO_MAX_LIST,
+        "warnings": warnings,
     }
 
 

@@ -10,7 +10,9 @@ import urllib.request
 from http.server import ThreadingHTTPServer
 
 import asn_toolkit as toolkit
-from fakes import default_sources, patch_sources
+from unittest import mock
+
+from fakes import FakeSources, default_sources, patch_sources
 
 
 class OverviewTest(unittest.TestCase):
@@ -107,6 +109,78 @@ class WebRoutesTest(unittest.TestCase):
             data = json.loads(res.read())
         self.assertEqual([c["name"] for c in data["checks"]][0], "RIPEstat")
         self.assertIn("ok", data["checks"][0])
+
+
+def fake_irr(query, timeout):
+    if "recursiveSetMembers" in query:
+        return {"recursiveSetMembers": [{"rpslPk": "AS-EXEMPLO", "members": ["AS64500", "AS64501"]}]}
+    if "asSetPrefixes" in query:
+        return {"v4": [{"prefixes": ["203.0.113.0/24", "192.0.2.0/24"]}], "v6": []}
+    if "asnPrefixes" in query:
+        return {"v4": [{"prefixes": ["203.0.113.0/24"]}], "v6": [{"prefixes": ["2001:db8::/32"]}]}
+    raise AssertionError(query)
+
+
+class AsnInfoTest(unittest.TestCase):
+    def setUp(self):
+        self.sources = patch_sources(self, FakeSources(json_routes={
+            "/api/netixlan": {"data": [{"name": "IX.br (PTT.br) São Paulo", "ipaddr4": "192.0.2.10",
+                                        "ipaddr6": "2001:db8::10", "speed": 10000, "is_rs_peer": True}]},
+            "/api/net": {"data": [{"id": 7, "name": "Exemplo Telecom", "irr_as_set": "RADB::AS-EXEMPLO",
+                                   "info_type": "NSP", "policy_general": "Open", "website": "https://example.net"}]},
+            "/announced-prefixes/": {"data": {"prefixes": [{"prefix": "203.0.113.0/24"},
+                                                           {"prefix": "198.51.100.0/24"}]}},
+            "/autnum/": {"handle": "AS64500", "name": "EXEMPLO", "country": "BR",
+                         "events": [{"eventAction": "registration", "eventDate": "2010-05-04T00:00:00Z"}],
+                         "entities": [{"roles": ["registrant"],
+                                       "vcardArray": ["vcard", [["fn", {}, "text", "Exemplo Telecom Ltda"]]]}]},
+        }))
+        patcher = mock.patch.object(toolkit, "irr_graphql", fake_irr)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_full_info(self):
+        data = toolkit.api_asn_info({"asn": "as64500"}, 5, 500)
+        self.assertEqual(data["asn"], "AS64500")
+        self.assertEqual(data["name"], "Exemplo Telecom")
+        self.assertEqual(data["as_sets"], ["AS-EXEMPLO"])
+        self.assertEqual(data["members"], ["AS64500", "AS64501"])
+        self.assertEqual((data["cone_v4"], data["cone_v6"]), (2, 0))
+        self.assertEqual((data["own_v4"], data["own_v6"]), (1, 1))
+        self.assertEqual(data["announced"], [{"prefix": "198.51.100.0/24", "in_irr": False},
+                                             {"prefix": "203.0.113.0/24", "in_irr": True}])
+        self.assertEqual(data["announced_without_irr"], 1)
+        self.assertIn({"prefix": "2001:db8::/32", "announced": False}, data["route_objects"])
+        self.assertEqual(data["ixs"][0]["speed"], 10000)
+        self.assertEqual(data["rdap"]["owner"], "Exemplo Telecom Ltda")
+        self.assertEqual(data["rdap"]["registered"], "2010-05-04")
+        self.assertEqual(data["peeringdb"]["info_type"], "NSP")
+
+    def test_carrier_as_set_is_not_expanded(self):
+        data = toolkit.api_asn_info({"asn": "AS64500"}, 5, 1)
+        self.assertTrue(data["too_large"])
+        self.assertEqual(data["cone"], [])
+        self.assertEqual(data["own_v4"], 1)  # route objects do proprio ASN continuam aparecendo
+        self.assertTrue(any("operadora" in w for w in data["warnings"]))
+
+    def test_source_failure_becomes_warning(self):
+        self.sources.json_routes["/autnum/"] = toolkit.ToolError("Timeout ao consultar rdap.org")
+        data = toolkit.api_asn_info({"asn": "AS64500"}, 5, 500)
+        self.assertEqual(data["rdap"], {})
+        self.assertIn("RDAP indisponivel: Timeout ao consultar rdap.org", data["warnings"])
+
+    def test_not_found_is_not_a_failure(self):
+        del self.sources.json_routes["/autnum/"]
+        del self.sources.json_routes["/api/net"]
+        del self.sources.json_routes["/api/netixlan"]
+        data = toolkit.api_asn_info({"asn": "AS64500"}, 5, 500)
+        self.assertIn("RDAP: nada encontrado para AS64500", data["warnings"])
+        self.assertIn("AS64500 nao tem cadastro no PeeringDB", data["warnings"])
+        self.assertFalse(any("indisponivel" in w for w in data["warnings"]))
+
+    def test_invalid_asn(self):
+        with self.assertRaises(toolkit.ToolError):
+            toolkit.api_asn_info({"asn": "AS-EXEMPLO"}, 5, 500)
 
 
 if __name__ == "__main__":
