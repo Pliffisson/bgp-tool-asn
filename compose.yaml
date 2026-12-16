@@ -1,0 +1,24 @@
+# Roda o ASN Toolkit em container com limites de CPU e memoria.
+#
+#   docker compose build
+#   docker compose run --rm asn-toolkit doctor
+#   docker compose run --rm asn-toolkit prefix 8.8.8.0/24
+#
+# Medido na v0.1.0: pico de 15-18 MiB de RAM e menos de 1,2 s de CPU por
+# comando (o resto do tempo e espera de rede). A ferramenta usa uma unica
+# thread, entao 1 CPU basta; 256 MiB deixam folga para configs grandes no
+# check-meus-blocos. Ajuste aqui se precisar de mais.
+services:
+  asn-toolkit:
+    build: .
+    image: asn-toolkit:latest
+    volumes:
+      - .:/data
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 256M
+          pids: 64
+    # Igual a memory: sem swap extra, o limite de 256M vale de verdade.
+    memswap_limit: 256M

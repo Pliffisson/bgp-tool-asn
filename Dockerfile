@@ -4,9 +4,9 @@
 #   docker build -t asn-toolkit .
 # Testar em outra versao do Python:
 #   docker build --target test --build-arg PYTHON_VERSION=3.10 .
-# Usar:
-#   docker run --rm asn-toolkit doctor
-#   docker run --rm -v "$PWD:/data" asn-toolkit check-meus-blocos --config meus-blocos.json
+# Usar (com limites de CPU/memoria; ou "docker compose run --rm asn-toolkit doctor"):
+#   docker run --rm --cpus 1 --memory 256m --memory-swap 256m --pids-limit 64 asn-toolkit doctor
+#   docker run --rm --cpus 1 --memory 256m --memory-swap 256m --pids-limit 64 -v "$PWD:/data" asn-toolkit check-meus-blocos --config meus-blocos.json
 
 ARG PYTHON_VERSION=3.13
 
