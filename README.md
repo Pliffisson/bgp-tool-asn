@@ -65,11 +65,18 @@ docker run --rm --cpus 1 --memory 256m --memory-swap 256m --pids-limit 64 asn-to
 docker run --rm --cpus 1 --memory 256m --memory-swap 256m --pids-limit 64 \
   -v "$PWD:/data" asn-toolkit check-meus-blocos --config meus-blocos.json --report relatorio.md
 ```
-Os limites de CPU e memória acima são os recomendados: a ferramenta usa uma única thread e cada comando consome menos de 20 MiB de RAM. O `compose.yaml` já traz esses limites:
+Os limites de CPU e memória acima são os recomendados: a ferramenta usa uma única thread e cada comando consome menos de 20 MiB de RAM. O `compose.yaml` já traz esses limites.
+
+**Projeto completo com Docker Compose:** sobe o painel web e um verificador que roda o `check-meus-blocos` periodicamente para alimentar o painel.
 ```bash
-docker compose build
-docker compose run --rm asn-toolkit doctor
+cp .env.example .env && mkdir -p estado   # porta (padrão 8090), intervalo, UID/GID e perfil
+docker compose up -d --build    # painel em http://localhost:8090
+docker compose logs -f verificador
+docker compose run --rm asn-toolkit doctor   # CLI avulsa, com o projeto em /data
 ```
+- O verificador lê `meus-blocos.json` da raiz do projeto. Sem esse arquivo, ele só avisa no log e tenta de novo no próximo ciclo.
+- O snapshot e o cache ficam na pasta local `./estado` (crie com `mkdir -p estado` antes do primeiro `up`). Os containers rodam com o seu UID/GID, definidos no `.env`, então os arquivos ficam no seu nome.
+- O painel escuta só em `127.0.0.1` no host, porque não tem login.
 Para testar em outra versão do Python: `docker build --target test --build-arg PYTHON_VERSION=3.10 .`
 
 ---
@@ -114,6 +121,20 @@ python3 src/asn_toolkit/__init__.py check-meus-blocos --config meus-blocos.json 
 - [x] Status RPKI (Válido/Inválido/NotFound).
 - [x] Presença de objetos IRR (route/route6) e origem no RADb/TC.
 - [x] Upstreams vistos vs. Upstreams esperados.
+
+### Painel web
+O `serve` abre um painel no navegador com duas páginas:
+
+- **Visão geral:** mostra o resultado do último `check-meus-blocos` (prefixos, RPKI, IRR, upstreams e alertas), com filtro por status e download do relatório `.md`. Lê só o snapshot salvo em disco e não consulta a rede. Para manter os dados atualizados, agende o check no cron e clique em **Recarregar**. O botão **Testar fontes** roda o `doctor` na hora.
+- **Gerador BGP:** o gerador de configuração descrito abaixo.
+
+```bash
+python3 src/asn_toolkit/__init__.py check-meus-blocos --config meus-blocos.json
+python3 src/asn_toolkit/__init__.py serve                 # http://localhost:8080
+python3 src/asn_toolkit/__init__.py serve --snapshot /var/lib/asn-toolkit/last.json
+```
+
+O painel não tem login: por padrão escuta só em `127.0.0.1`.
 
 ---
 

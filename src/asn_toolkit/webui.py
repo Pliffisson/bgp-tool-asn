@@ -1,4 +1,4 @@
-"""Pagina da interface web (asn-toolkit serve).
+"""Painel web (asn-toolkit serve): visao geral do ultimo check e gerador de sessao BGP.
 
 Fica num modulo Python para ir junto no pacote sem configurar package-data.
 Sem bibliotecas externas: HTML, CSS e JavaScript puros. Todo texto vindo da
@@ -10,30 +10,58 @@ PAGE = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ASN Toolkit · Gerador de sessão BGP</title>
+<title>ASN Toolkit</title>
 <style>
   :root {
     --bg: #f6f7f9; --panel: #ffffff; --ink: #1b1f24; --muted: #5b6573; --line: #dde1e6;
     --accent: #1f5fbf; --accent-ink: #ffffff; --warn-bg: #fff6e0; --warn-ink: #7a5300;
-    --err-bg: #fdecec; --err-ink: #9b1c1c; --ok: #1d7a46; --code-bg: #0f1720; --code-ink: #e3e9f0;
-    --radius: 8px;
+    --err-bg: #fdecec; --err-ink: #9b1c1c; --ok: #1d7a46; --ok-bg: #e6f4ec; --code-bg: #0f1720; --code-ink: #e3e9f0;
+    --radius: 8px; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #11151a; --panel: #181d23; --ink: #e6e9ed; --muted: #9aa4b1; --line: #2a313a;
       --accent: #5b9bff; --accent-ink: #0b0f14; --warn-bg: #3a2e12; --warn-ink: #f3d28b;
-      --err-bg: #3d1717; --err-ink: #ffb4b4; --ok: #5fd08f; --code-bg: #0b0f14; --code-ink: #dbe3ec;
+      --err-bg: #3d1717; --err-ink: #ffb4b4; --ok: #5fd08f; --ok-bg: #133222; --code-bg: #0b0f14; --code-ink: #dbe3ec;
     }
   }
   * { box-sizing: border-box; }
   body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
          background: var(--bg); color: var(--ink); }
-  header { padding: 18px 24px; border-bottom: 1px solid var(--line); background: var(--panel); }
-  header h1 { margin: 0; font-size: 18px; font-weight: 650; }
-  header p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
-  main { display: grid; grid-template-columns: minmax(320px, 420px) 1fr; gap: 20px; padding: 20px 24px;
-         max-width: 1500px; margin: 0 auto; }
-  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  .app { display: grid; grid-template-columns: 232px minmax(0, 1fr); min-height: 100vh; }
+  .sidebar { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 18px;
+             padding: 16px 12px; background: var(--panel); border-right: 1px solid var(--line); }
+  .brand { display: flex; align-items: center; gap: 10px; padding: 2px 6px; }
+  .brand-mark { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 7px;
+                background: var(--accent); color: var(--accent-ink); font: 700 12px/1 var(--mono); }
+  .brand b { display: block; font-size: 15px; }
+  .brand span { display: block; color: var(--muted); font-size: 12px; line-height: 1.3; }
+  .nav-group { display: flex; flex-direction: column; gap: 2px; }
+  .nav-label { margin: 0 0 4px; padding: 0 10px; font-size: 11px; font-weight: 650; letter-spacing: .06em;
+               text-transform: uppercase; color: var(--muted); }
+  .nav-link { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 6px;
+              color: var(--muted); text-decoration: none; font-size: 14px; white-space: nowrap; }
+  .nav-link svg { flex: none; width: 16px; height: 16px; }
+  .nav-link:hover { background: var(--bg); color: var(--ink); }
+  .nav-link[aria-current="page"] { background: var(--bg); color: var(--ink); font-weight: 600; }
+  .nav-link:focus-visible, a.btn:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .side-foot { margin-top: auto; padding: 0 10px; color: var(--muted); font-size: 12px; }
+  .page { padding: 24px; max-width: 1500px; width: 100%; margin: 0 auto; }
+  .page-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap;
+               margin-bottom: 20px; }
+  .page-head h1 { margin: 0; font-size: 20px; font-weight: 650; }
+  .page-head p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .gen-grid { display: grid; grid-template-columns: minmax(320px, 420px) minmax(0, 1fr); gap: 20px; }
+  @media (max-width: 900px) {
+    .app { grid-template-columns: 1fr; }
+    .sidebar { position: static; height: auto; flex-direction: row; align-items: center; gap: 4px;
+               overflow-x: auto; padding: 10px 12px; border-right: 0; border-bottom: 1px solid var(--line); }
+    .brand { margin-right: 8px; } .brand span, .nav-label, .side-foot { display: none; }
+    .nav-group { flex-direction: row; }
+    .page { padding: 16px; }
+    .gen-grid { grid-template-columns: 1fr; }
+  }
   section { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; }
   section + section { margin-top: 16px; }
   h2 { margin: 0 0 12px; font-size: 14px; font-weight: 650; text-transform: uppercase; letter-spacing: .04em;
@@ -49,7 +77,10 @@ PAGE = r"""<!DOCTYPE html>
   .check input { width: auto; }
   button { margin-top: 14px; padding: 9px 16px; border: 0; border-radius: 6px; background: var(--accent);
            color: var(--accent-ink); font: inherit; font-weight: 600; cursor: pointer; }
-  button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--line); margin-top: 0; }
+  button.secondary, a.btn { background: transparent; color: var(--accent); border: 1px solid var(--line); margin-top: 0; }
+  a.btn { display: inline-block; padding: 9px 16px; border-radius: 6px; font-weight: 600; font-size: 15px;
+          text-decoration: none; }
+  a.btn:hover, button.secondary:hover { background: var(--bg); }
   button:disabled { opacity: .55; cursor: progress; }
   .hidden { display: none !important; }
   .msg { padding: 10px 12px; border-radius: 6px; margin-top: 12px; font-size: 14px; }
@@ -73,14 +104,138 @@ PAGE = r"""<!DOCTYPE html>
   ol.checklist { margin: 8px 0 0; padding-left: 20px; font-size: 14px; }
   .copied { color: var(--ok); font-size: 13px; }
   .empty { color: var(--muted); text-align: center; padding: 40px 10px; }
+  code, .mono { font-family: var(--mono); font-size: 13px; }
+  pre.cmd { margin: 8px 0 0; padding: 10px 12px; border-radius: 6px; background: var(--code-bg); color: var(--code-ink);
+            font: 13px/1.45 var(--mono); overflow-x: auto; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin-bottom: 16px; }
+  .kpi { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
+  .kpi-label { color: var(--muted); font-size: 13px; }
+  .kpi-value { margin: 4px 0 8px; font-size: 26px; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.2; }
+  .kpi-value small { color: var(--muted); font-size: 15px; font-weight: 500; }
+  .ov-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
+  .ov-grid section + section { margin-top: 0; }
+  @media (max-width: 1100px) { .ov-grid { grid-template-columns: 1fr; } }
+  .section-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+                  margin-bottom: 12px; }
+  .section-head h2 { margin: 0; }
+  .segmented { display: inline-flex; padding: 2px; gap: 2px; border: 1px solid var(--line); border-radius: 7px;
+               background: var(--bg); }
+  .segmented button { margin: 0; padding: 4px 10px; background: transparent; color: var(--muted); font-size: 13px;
+                      font-weight: 500; border-radius: 5px; }
+  .segmented button[aria-pressed="true"] { background: var(--panel); color: var(--ink); font-weight: 600;
+                                           box-shadow: 0 0 0 1px var(--line); }
+  .segmented button span { margin-left: 4px; font-variant-numeric: tabular-nums; color: var(--muted); }
+  .table-wrap { overflow-x: auto; margin: 0 -18px -18px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th { text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); padding: 8px 12px;
+       border-bottom: 1px solid var(--line); white-space: nowrap; }
+  td { padding: 10px 12px; border-top: 1px solid var(--line); vertical-align: top; }
+  tbody tr:first-child td { border-top: 0; }
+  th:first-child, td:first-child { padding-left: 18px; } th:last-child, td:last-child { padding-right: 18px; }
+  td .sub { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .badge { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 999px;
+           font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .b-ok { background: var(--ok-bg); color: var(--ok); }
+  .b-warn { background: var(--warn-bg); color: var(--warn-ink); }
+  .b-crit { background: var(--err-bg); color: var(--err-ink); }
+  .b-neutral { background: var(--bg); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); }
+  ul.sources { list-style: none; margin: 0; padding: 0; }
+  ul.sources li { display: grid; grid-template-columns: 1fr auto auto; gap: 4px 10px; align-items: center;
+                  padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }
+  ul.sources li:first-child { border-top: 0; }
+  ul.sources .time { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  ul.sources .detail { grid-column: 1 / -1; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+  .no-rows { color: var(--muted); padding: 20px 18px; text-align: center; }
 </style>
 </head>
 <body>
-<header>
-  <h1>ASN Toolkit · Gerador de sessão BGP</h1>
-  <p>Busca o AS-SET e os prefixos do vizinho no PeeringDB e no IRR e gera a configuração com filtros de boas práticas. Nada é aplicado no roteador.</p>
-</header>
+<div class="app">
+<aside class="sidebar">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true">AS</span>
+    <div><b>ASN Toolkit</b><span id="brand-sub">Sem perfil do roteador</span></div>
+  </div>
+  <nav class="nav-group" aria-label="Painel">
+    <p class="nav-label">Painel</p>
+    <a class="nav-link" href="#/" data-view="overview">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+      Visão geral</a>
+  </nav>
+  <nav class="nav-group" aria-label="Operação">
+    <p class="nav-label">Operação</p>
+    <a class="nav-link" href="#/gerador" data-view="generator">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+      Gerador BGP</a>
+  </nav>
+  <p class="side-foot" id="version"></p>
+</aside>
+
 <main>
+<div class="page" id="view-overview">
+  <div class="page-head">
+    <div><h1>Visão geral</h1><p id="ov-meta">Carregando o último check…</p></div>
+    <div class="actions">
+      <button type="button" class="secondary" id="ov-reload">Recarregar</button>
+      <a class="btn hidden" id="ov-report" href="/api/report.md" download>Baixar relatório .md</a>
+    </div>
+  </div>
+  <div id="ov-error" class="msg error hidden" role="alert"></div>
+  <div id="ov-stale" class="msg warn hidden"></div>
+
+  <section id="ov-empty" class="hidden">
+    <h2>Nenhum check ainda</h2>
+    <p>O painel mostra o resultado do último <code>check-meus-blocos</code>. Nenhum snapshot foi encontrado em <code id="ov-path"></code>.</p>
+    <p>Rode o check dos seus blocos e clique em <b>Recarregar</b>:</p>
+    <pre class="cmd">asn-toolkit check-meus-blocos --config meus-blocos.json</pre>
+    <p class="muted">Se o snapshot fica em outro lugar, inicie o painel com <code>asn-toolkit serve --snapshot CAMINHO</code>.</p>
+  </section>
+
+  <div id="ov-body" class="hidden">
+    <div class="kpis">
+      <div class="kpi"><div class="kpi-label">Prefixos monitorados</div>
+        <div class="kpi-value" id="k-total">0</div><div id="k-total-sub"></div></div>
+      <div class="kpi"><div class="kpi-label">RPKI válido</div>
+        <div class="kpi-value" id="k-rpki">0</div><div id="k-rpki-sub"></div></div>
+      <div class="kpi"><div class="kpi-label">Objeto route no IRR</div>
+        <div class="kpi-value" id="k-irr">0</div><div id="k-irr-sub"></div></div>
+      <div class="kpi"><div class="kpi-label">Upstreams vistos</div>
+        <div class="kpi-value" id="k-up">0</div><div id="k-up-sub"></div></div>
+    </div>
+
+    <div class="ov-grid">
+      <section>
+        <div class="section-head">
+          <h2>Auditoria dos meus blocos</h2>
+          <div class="segmented" role="group" aria-label="Filtrar por status" id="ov-filter"></div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">Prefixo</th><th scope="col">Origem</th><th scope="col">RPKI</th>
+              <th scope="col">IRR</th><th scope="col">Upstreams</th><th scope="col">Status</th></tr></thead>
+            <tbody id="ov-rows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section aria-live="polite">
+        <div class="section-head">
+          <h2>Saúde das fontes</h2>
+        </div>
+        <p class="muted" id="src-hint">Testa RIPEstat, PeeringDB, RDAP, IX.br e IRR agora. Leva alguns segundos.</p>
+        <ul class="sources" id="src-list"></ul>
+        <button type="button" class="secondary" id="src-btn" style="margin-top:12px">Testar fontes</button>
+      </section>
+    </div>
+  </div>
+</div>
+
+<div class="page hidden" id="view-generator">
+  <div class="page-head">
+    <div><h1>Gerador de sessão BGP</h1>
+      <p>Busca o AS-SET e os prefixos do vizinho no PeeringDB e no IRR e gera a configuração com filtros de boas práticas. Nada é aplicado no roteador.</p></div>
+  </div>
+<div class="gen-grid">
   <div>
     <section>
       <h2>1. Vizinho</h2>
@@ -197,7 +352,10 @@ PAGE = r"""<!DOCTYPE html>
 
     <section id="placeholder"><p class="empty">Informe o ASN do vizinho e clique em <b>Buscar no IRR</b>.</p></section>
   </div>
+</div>
+</div>
 </main>
+</div>
 
 <script>
 (() => {
@@ -268,7 +426,9 @@ PAGE = r"""<!DOCTYPE html>
     fillSelect($("vendor"), meta.vendors, d.vendor);
     fillSelect($("export_mode"), meta.export_modes, "full");
     $("local_asn").value = d.local_asn || "";
+    if (meta.version) $("version").textContent = "v" + meta.version;
     if (meta.profile) {
+      $("brand-sub").textContent = meta.profile.name + " · AS" + meta.profile.local_asn;
       $("profile-label").textContent = "Usar perfil " + meta.profile.name + " (AS" + meta.profile.local_asn + ")";
       if (!$("local_asn").value) $("local_asn").value = meta.profile.local_asn;
     }
@@ -385,6 +545,181 @@ PAGE = r"""<!DOCTYPE html>
   });
 
   init().catch((e) => error($("lookup-error"), "Falha ao carregar: " + e.message));
+
+  // ---- Visão geral: lê o snapshot do último check, não consulta a rede ----
+  const FILTERS = [["all", "Todos"], ["ok", "OK"], ["warn", "Alerta"], ["crit", "Crítico"]];
+  const GROUP = { ok: "ok", info: "warn", warning: "warn", critical: "crit", error: "crit" };
+  const SEVERITY = { ok: ["OK", "ok"], info: ["info", "neutral"], warning: ["alerta", "warn"],
+                     critical: ["crítico", "crit"], error: ["erro", "crit"] };
+  const RPKI = { valid: ["válido", "ok"], not_found: ["sem ROA", "neutral"], unknown: ["desconhecido", "neutral"] };
+  const IRR = { found: ["com objeto", "ok"], not_found: ["ausente", "warn"], skipped: ["não checado", "neutral"],
+                unknown: ["desconhecido", "neutral"] };
+  let overview = null, filter = "all", loaded = false;
+  const nf = (n) => n.toLocaleString("pt-BR");
+
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined && text !== null) e.textContent = text;
+    return e;
+  }
+  function badge(pair) { return el("span", "badge b-" + pair[1], pair[0]); }
+  function rpkiBadge(s) { return badge(RPKI[s] || (s.startsWith("invalid") ? ["inválido", "crit"] : [s, "neutral"])); }
+  function kpi(id, value, total, sub) {
+    const v = $(id); v.replaceChildren(nf(value));
+    if (total !== null) v.append(" ", el("small", null, "/ " + nf(total)));
+    $(id + "-sub").replaceChildren(sub);
+  }
+  function ago(date) {
+    const mins = Math.round((Date.now() - date.getTime()) / 60000);
+    const rtf = new Intl.RelativeTimeFormat("pt-BR", { numeric: "auto" });
+    if (Math.abs(mins) < 60) return rtf.format(-mins, "minute");
+    if (Math.abs(mins) < 48 * 60) return rtf.format(-Math.round(mins / 60), "hour");
+    return rtf.format(-Math.round(mins / 1440), "day");
+  }
+
+  async function loadOverview() {
+    const btn = $("ov-reload");
+    btn.disabled = true;
+    error($("ov-error"), "");
+    try {
+      overview = await api("/api/overview");
+      renderOverview();
+    } catch (e) {
+      $("ov-meta").textContent = "Sem dados";
+      error($("ov-error"), "Não foi possível ler o snapshot: " + e.message);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  function renderOverview() {
+    const o = overview;
+    show($("ov-empty"), !o.available);
+    show($("ov-body"), o.available);
+    show($("ov-report"), o.available);
+    if (!o.available) {
+      $("ov-path").textContent = o.snapshot_path;
+      $("ov-meta").textContent = "Sem dados";
+      show($("ov-stale"), false);
+      return;
+    }
+    const when = o.generated_at ? new Date(o.generated_at) : null;
+    const valid = when && !isNaN(when);
+    $("ov-meta").textContent = (valid ? "Último check " + ago(when) + " (" + when.toLocaleString("pt-BR") + ")" : "Último check")
+      + (o.config ? " · " + o.config : "");
+    const stale = valid && Date.now() - when.getTime() > 24 * 3600 * 1000;
+    show($("ov-stale"), stale);
+    if (stale) $("ov-stale").textContent = "Este check tem mais de 24 h. Rode o check-meus-blocos de novo (ou agende no cron) para ver o estado atual.";
+
+    const rows = o.results, checked = rows.filter((r) => r.severity !== "error");
+    const total = rows.length;
+    const count = (f) => checked.filter(f).length;
+    const sub = (cls, text) => badge([text, cls]);
+
+    kpi("k-total", total, null, el("span", "muted", nf(o.ipv4) + " IPv4 · " + nf(o.ipv6) + " IPv6"
+      + (total - checked.length ? " · " + nf(total - checked.length) + " com erro" : "")));
+    const invalid = count((r) => r.rpki.startsWith("invalid"));
+    kpi("k-rpki", count((r) => r.rpki === "valid"), total,
+        invalid ? sub("crit", nf(invalid) + (invalid > 1 ? " inválidos" : " inválido")) : sub("ok", "nenhum inválido"));
+    const irrChecked = count((r) => r.irr !== "skipped");
+    const irrMissing = count((r) => r.irr === "not_found");
+    kpi("k-irr", count((r) => r.irr === "found"), total,
+        !irrChecked ? sub("neutral", "não checado (--no-irr)")
+        : irrMissing ? sub("warn", nf(irrMissing) + " sem objeto") : sub("ok", "todos com objeto"));
+    const upAlerts = count((r) => r.upstream_alert);
+    kpi("k-up", o.upstreams.length, null,
+        upAlerts ? sub("warn", nf(upAlerts) + (upAlerts > 1 ? " prefixos" : " prefixo") + " com alerta")
+                 : sub("ok", "sem alertas de upstream"));
+    renderFilter();
+    renderRows();
+  }
+
+  function renderFilter() {
+    const counts = { all: overview.results.length, ok: 0, warn: 0, crit: 0 };
+    for (const r of overview.results) counts[GROUP[r.severity] || "warn"]++;
+    $("ov-filter").replaceChildren(...FILTERS.map(([key, label]) => {
+      const b = el("button", null, label);
+      b.type = "button";
+      b.setAttribute("aria-pressed", String(filter === key));
+      b.append(el("span", null, nf(counts[key])));
+      b.addEventListener("click", () => { filter = key; renderFilter(); renderRows(); });
+      return b;
+    }));
+  }
+
+  function renderRows() {
+    const rows = overview.results.filter((r) => filter === "all" || (GROUP[r.severity] || "warn") === filter);
+    if (!rows.length) {
+      const td = el("td", "no-rows", "Nenhum prefixo neste filtro.");
+      td.colSpan = 6;
+      const tr = el("tr"); tr.append(td);
+      $("ov-rows").replaceChildren(tr);
+      return;
+    }
+    $("ov-rows").replaceChildren(...rows.map((r) => {
+      const tr = el("tr");
+      const p = el("td"); p.append(el("span", "mono", r.prefix));
+      if (r.name) p.append(el("span", "sub", r.name));
+      tr.append(p);
+      if (r.severity === "error") {
+        const err = el("td"); err.colSpan = 4; err.append(el("span", "muted", "Não foi possível checar este prefixo."));
+        const st = el("td"); st.append(badge(SEVERITY.error), el("span", "sub", r.error));
+        tr.append(err, st);
+        return tr;
+      }
+      const origin = el("td"); origin.append(el("span", "mono", r.origin || "–"));
+      const seen = r.origins.filter((a) => a !== r.origin);
+      if (seen.length) origin.append(el("span", "sub", "visto: " + seen.join(", ")));
+      const rpki = el("td"); rpki.append(rpkiBadge(r.rpki));
+      const irr = el("td"); irr.append(badge(IRR[r.irr] || [r.irr, "neutral"]));
+      const up = el("td");
+      const top = r.upstreams.slice(0, 3).map(([asn, n]) => asn + " (" + n + ")").join(", ");
+      up.append(el("span", "mono", top || "–"));
+      if (r.upstreams.length > 3) up.append(el("span", "sub", "+" + (r.upstreams.length - 3) + " outros"));
+      const st = el("td"); st.append(badge(SEVERITY[r.severity] || [r.severity, "neutral"]));
+      if (r.alerts.length) st.append(el("span", "sub", r.alerts.join("; ")));
+      tr.append(origin, rpki, irr, up, st);
+      return tr;
+    }));
+  }
+
+  $("ov-reload").addEventListener("click", loadOverview);
+
+  $("src-btn").addEventListener("click", async () => {
+    const btn = $("src-btn");
+    btn.disabled = true; btn.textContent = "Testando…";
+    try {
+      const r = await api("/api/doctor", {});
+      $("src-hint").textContent = "Testado às " + new Date().toLocaleTimeString("pt-BR") + ".";
+      $("src-list").replaceChildren(...r.checks.map((c) => {
+        const li = el("li");
+        li.append(el("span", null, c.name), badge(c.ok ? ["OK", "ok"] : ["falha", "crit"]), el("span", "time", c.time));
+        if (!c.ok && c.detail) li.append(el("span", "detail", c.detail));
+        return li;
+      }));
+    } catch (e) {
+      $("src-hint").textContent = "Falha ao testar: " + e.message;
+    } finally {
+      btn.disabled = false; btn.textContent = "Testar fontes";
+    }
+  });
+
+  // ---- Navegação por hash: #/ (visão geral) e #/gerador ----
+  const VIEWS = { "": ["overview", "Visão geral"], "gerador": ["generator", "Gerador BGP"] };
+  function route() {
+    const key = location.hash.replace(/^#\/?/, "");
+    const [view, title] = VIEWS[key] || VIEWS[""];
+    show($("view-overview"), view === "overview");
+    show($("view-generator"), view === "generator");
+    document.querySelectorAll(".nav-link").forEach((a) => {
+      if (a.dataset.view === view) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+    });
+    document.title = title + " · ASN Toolkit";
+    if (view === "overview" && !loaded) { loaded = true; loadOverview(); }
+  }
+  window.addEventListener("hashchange", route);
+  route();
 })();
 </script>
 </body>

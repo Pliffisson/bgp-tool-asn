@@ -1007,6 +1007,11 @@ def write_report(path: str, snapshot: dict[str, Any], diff: list[str]) -> None:
     directory = os.path.dirname(path)
     if directory:
         os.makedirs(directory, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as file:
+        file.write(render_report(snapshot, diff))
+
+
+def render_report(snapshot: dict[str, Any], diff: list[str]) -> str:
     lines = [
         "# ASN Toolkit Report",
         "",
@@ -1033,8 +1038,7 @@ def write_report(path: str, snapshot: dict[str, Any], diff: list[str]) -> None:
     if diff:
         lines.extend(["", "## Diff", ""])
         lines.extend(f"- {item}" for item in diff)
-    with open(path, "w", encoding="utf-8") as file:
-        file.write("\n".join(lines) + "\n")
+    return "\n".join(lines) + "\n"
 
 
 def write_html_report(path: str, snapshot: dict[str, Any], diff: list[str]) -> None:
@@ -1110,6 +1114,10 @@ def print_only_changes(diff: list[str], use_color: bool) -> None:
 
 
 def format_alerts(alerts: list[str]) -> str:
+    return "; ".join(alert_labels(alerts))
+
+
+def alert_labels(alerts: list[str]) -> list[str]:
     labels: list[str] = []
     for alert in alerts:
         if alert.startswith("origin_ripe_stat_diferente:"):
@@ -1128,7 +1136,7 @@ def format_alerts(alerts: list[str]) -> str:
             labels.append("upstream esperado ausente (" + alert.split(":", 1)[1].replace(",", ", ") + ")")
         else:
             labels.append(alert)
-    return "; ".join(labels)
+    return labels
 
 
 def serialize_batch_result(item: dict[str, Any]) -> dict[str, Any]:
@@ -1253,14 +1261,15 @@ def cmd_rdap(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_doctor(args: argparse.Namespace) -> int:
+def run_doctor(timeout: float, ixbr: str) -> tuple[bool, list[list[str]]]:
+    """Testa cada fonte externa. Linhas: [fonte, OK|FALHA, tempo, detalhe]."""
     checks = [
-        ("RIPEstat", lambda: get_prefix_overview("8.8.8.0/24", args.timeout)),
-        ("RIPEstat RPKI", lambda: get_rpki_validation("8.8.8.0/24", "AS15169", args.timeout)),
-        ("PeeringDB", lambda: peeringdb_net("AS15169", args.timeout)),
-        ("RDAP", lambda: rdap_lookup("AS15169", args.timeout)),
-        ("IX.br", lambda: ix_br_participants(args.ixbr, args.timeout)),
-        ("RADb IRR", lambda: irr_lookup_route("8.8.8.0/24", args.timeout)),
+        ("RIPEstat", lambda: get_prefix_overview("8.8.8.0/24", timeout)),
+        ("RIPEstat RPKI", lambda: get_rpki_validation("8.8.8.0/24", "AS15169", timeout)),
+        ("PeeringDB", lambda: peeringdb_net("AS15169", timeout)),
+        ("RDAP", lambda: rdap_lookup("AS15169", timeout)),
+        ("IX.br", lambda: ix_br_participants(ixbr, timeout)),
+        ("RADb IRR", lambda: irr_lookup_route("8.8.8.0/24", timeout)),
     ]
     rows: list[list[str]] = []
     ok = True
@@ -1284,6 +1293,11 @@ def cmd_doctor(args: argparse.Namespace) -> int:
             ok = False
             elapsed = time.monotonic() - started
             rows.append([name, "FALHA", f"{elapsed:.2f}s", str(exc)])
+    return ok, rows
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    ok, rows = run_doctor(args.timeout, args.ixbr)
     if args.json:
         print_json({"ok": ok, "checks": [{"name": row[0], "status": row[1], "time": row[2], "detail": row[3]} for row in rows]})
     else:
@@ -1470,14 +1484,19 @@ class WebHandler(BaseHTTPRequestHandler):
     timeout_seconds = 12.0
     max_members = DEFAULT_MAX_SET_MEMBERS
     profile: "perfil.Profile | None" = None
+    snapshot_path = ".asn-toolkit-last.json"
+    doctor_ixbr = "sp"
     MAX_BODY = 8 * 1024 * 1024
 
     def log_message(self, fmt: str, *values: Any) -> None:
         sys.stderr.write("%s %s\n" % (self.address_string(), fmt % values))
 
-    def send_body(self, status: int, body: bytes, content_type: str) -> None:
+    def send_body(self, status: int, body: bytes, content_type: str,
+                  headers: dict[str, str] | None = None) -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
@@ -1502,7 +1521,17 @@ class WebHandler(BaseHTTPRequestHandler):
                 "session_types": bgpgen.SESSION_TYPES,
                 "export_modes": bgpgen.EXPORT_MODES,
                 "profile": profile_summary(self.profile),
+                "version": package_version(),
             })
+        elif path == "/api/overview":
+            self.send_json(200, api_overview(self.snapshot_path))
+        elif path == "/api/report.md":
+            snapshot = load_snapshot(self.snapshot_path)
+            if not snapshot or not isinstance(snapshot.get("results"), list):
+                self.send_json(404, {"error": "snapshot nao encontrado"})
+                return
+            self.send_body(200, render_report(snapshot, []).encode(), "text/markdown; charset=utf-8",
+                           {"Content-Disposition": 'attachment; filename="asn-toolkit-relatorio.md"'})
         else:
             self.send_json(404, {"error": "nao encontrado"})
 
@@ -1519,6 +1548,11 @@ class WebHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802
         path = urllib.parse.urlsplit(self.path).path
+        if path == "/api/doctor":  # sem corpo: so testa as fontes externas
+            ok, rows = run_doctor(self.timeout_seconds, self.doctor_ixbr)
+            self.send_json(200, {"ok": ok, "checks": [
+                {"name": r[0], "ok": r[1] == "OK", "time": r[2], "detail": r[3]} for r in rows]})
+            return
         try:
             payload = self.read_payload()
             if path == "/api/lookup":
@@ -1529,6 +1563,64 @@ class WebHandler(BaseHTTPRequestHandler):
                 self.send_json(404, {"error": "nao encontrado"})
         except (ToolError, bgpgen.SpecError, json.JSONDecodeError, ValueError) as exc:
             self.send_json(400, {"error": str(exc)})
+
+
+def package_version() -> str | None:
+    try:
+        from importlib.metadata import PackageNotFoundError, version
+        return version("asn-toolkit")
+    except (ImportError, PackageNotFoundError):
+        return None
+
+
+def api_overview(snapshot_path: str) -> dict[str, Any]:
+    """Resumo do ultimo check-meus-blocos para o painel. Nao consulta a rede."""
+    snapshot = load_snapshot(snapshot_path)
+    if not snapshot or not isinstance(snapshot.get("results"), list):
+        return {"available": False, "snapshot_path": snapshot_path}
+    rows: list[dict[str, Any]] = []
+    for item in snapshot["results"]:
+        if not isinstance(item, dict):
+            continue
+        entry = item.get("entry") if isinstance(item.get("entry"), dict) else {}
+        if item.get("error"):
+            rows.append({"prefix": str(entry.get("prefix") or "-"), "name": str(entry.get("name") or ""),
+                         "severity": "error", "error": str(item["error"])})
+            continue
+        visibility = item.get("upstream_visibility")
+        pairs = [(str(asn), count) for asn, count in (visibility.items() if isinstance(visibility, dict) else [])
+                 if isinstance(count, int)]
+        top = sorted(pairs, key=lambda pair: (-pair[1], pair[0]))
+        alerts = [str(a) for a in item.get("alerts") or []]
+        rows.append({
+            "prefix": str(item.get("prefix") or "-"),
+            "name": str(entry.get("name") or ""),
+            "origin": item.get("expected_origin"),
+            "origins": item.get("origins") or [],
+            "rpki": str(item.get("rpki_status") or "unknown"),
+            "irr": str(item.get("irr_status") or "unknown"),
+            "severity": str(item.get("severity") or "ok"),
+            "alerts": alert_labels(alerts),
+            "upstream_alert": any(a.startswith(("upstream_inesperado:", "upstream_esperado_ausente:"))
+                                  for a in alerts),
+            "upstreams": [[asn, count] for asn, count in top],
+        })
+    family = Counter()
+    for row in rows:
+        try:
+            family[ipaddress.ip_network(row["prefix"], strict=False).version] += 1
+        except ValueError:
+            pass
+    return {
+        "available": True,
+        "snapshot_path": snapshot_path,
+        "generated_at": snapshot.get("generated_at"),
+        "config": snapshot.get("config"),
+        "ipv4": family[4],
+        "ipv6": family[6],
+        "upstreams": sorted({asn for row in rows for asn, _ in row.get("upstreams", [])}),
+        "results": rows,
+    }
 
 
 def api_lookup(payload: dict[str, Any], timeout: float, max_members: int) -> dict[str, Any]:
@@ -1573,6 +1665,8 @@ def api_generate(payload: dict[str, Any], profile: "perfil.Profile | None" = Non
 def cmd_serve(args: argparse.Namespace) -> int:
     WebHandler.timeout_seconds = args.timeout
     WebHandler.max_members = args.max_members
+    WebHandler.snapshot_path = args.snapshot
+    WebHandler.doctor_ixbr = args.ixbr
     if args.profile:
         try:
             WebHandler.profile = perfil.Profile.load(args.profile)
@@ -1744,13 +1838,16 @@ def build_parser() -> argparse.ArgumentParser:
     gen.add_argument("--output", "-o", help="salva a configuracao no arquivo")
     gen.set_defaults(func=cmd_gen_config)
 
-    serve = sub.add_parser("serve", parents=[common], help="abre a interface web do gerador de configuracao")
+    serve = sub.add_parser("serve", parents=[common], help="abre o painel web (visao geral e gerador de configuracao)")
     serve.add_argument("--host", default="127.0.0.1", help="endereco de escuta (padrao: 127.0.0.1)")
     serve.add_argument("--port", type=int, default=8080, help="porta (padrao: 8080)")
     serve.add_argument("--profile", default=os.environ.get("ASN_TOOLKIT_PROFILE"),
                        help="perfil JSON do roteador (Junos) (env ASN_TOOLKIT_PROFILE)")
     serve.add_argument("--max-members", type=int, default=DEFAULT_MAX_SET_MEMBERS,
                        help=f"maximo de ASNs no AS-SET (padrao: {DEFAULT_MAX_SET_MEMBERS})")
+    serve.add_argument("--snapshot", default=".asn-toolkit-last.json",
+                       help="snapshot do check-meus-blocos mostrado no painel")
+    serve.add_argument("--ixbr", default="sp", help="codigo IX.br usado no teste das fontes")
     serve.set_defaults(func=cmd_serve)
 
     return parser
