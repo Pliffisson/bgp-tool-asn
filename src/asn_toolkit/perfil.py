@@ -88,6 +88,21 @@ def _accepted(value: object) -> dict[str, str]:
     return out
 
 
+def _upstreams(value: dict) -> tuple[dict[str, int], dict[str, str]]:
+    """{"NOME": numero} ou {"NOME": {"id": numero, "export": "EXPORT-X-V{v}"}}."""
+    ids: dict[str, int] = {}
+    exports: dict[str, str] = {}
+    for key, item in value.items():
+        nome = _name(key, "upstreams").upper()
+        if isinstance(item, dict):
+            ids[nome] = _int(item.get("id"), f"upstreams.{key}.id", 1)
+            if item.get("export"):
+                exports[nome] = _name(item["export"], f"upstreams.{key}.export", True)
+        else:
+            ids[nome] = _int(item, f"upstreams.{key}", 1)
+    return ids, exports
+
+
 @dataclass
 class Profile:
     name: str
@@ -121,6 +136,9 @@ class Profile:
     # Prefixos proprios sem ROA por motivo conhecido (ex.: bloco alugado cujo dono nao emite ROA):
     # o painel deixa de alertar e mostra o motivo. Nao entra em nenhuma config gerada.
     accepted_no_roa: dict[str, str] = field(default_factory=dict)
+    # Nome do EXPORT da operadora quando foge de EXPORT-<NOME>-V{v} (ex.: community CM-UP-TELXIUS,
+    # export EXPORT-TELXE-V4). No JSON: "upstreams": {"TELXIUS": {"id": 3, "export": "EXPORT-TELXE-V{v}"}}.
+    upstream_exports: dict[str, str] = field(default_factory=dict)
 
     # ---- carga ----
     @classmethod
@@ -131,6 +149,7 @@ class Profile:
         upstreams = data.get("upstreams") or {}
         if not isinstance(upstreams, dict):
             raise bgpgen.SpecError("Perfil: 'upstreams' deve ser {\"NOME\": numero}")
+        upstream_ids, upstream_exports = _upstreams(upstreams)
         customers = data.get("customers") or {}
         lengths = {}
         for version, default in ((4, (8, 24)), (6, (16, 48))):
@@ -163,7 +182,8 @@ class Profile:
             upstream_base=_int(comm.get("upstream_base"), "communities.upstream_base"),
             customer_base=_int(comm.get("customer_base"), "communities.customer_base"),
             customer_id=_choice(comm.get("customer_id", "asn"), "communities.customer_id", ("vlan", "asn")),
-            upstreams={_name(k, "upstreams").upper(): _int(v, f"upstreams.{k}", 1) for k, v in upstreams.items()},
+            upstreams=upstream_ids,
+            upstream_exports=upstream_exports,
             customers={
                 _name(k, "customers").upper(): {
                     "community": _name(v.get("community"), f"customers.{k}.community"),
@@ -193,6 +213,10 @@ class Profile:
     @staticmethod
     def v(template: str, version: int) -> str:
         return template.replace("{v}", str(version))
+
+    def upstream_export(self, nome: str, version: int) -> str:
+        template = self.upstream_exports.get(nome)
+        return self.v(template, version) if template else f"EXPORT-{nome}-V{version}"
 
     def large(self, base: int, number: int) -> str:
         return f"large:{self.local_asn}:{base}:{number}"
@@ -249,12 +273,12 @@ def render(plan: bgpgen.Plan, profile: Profile) -> str:
     ]
     for up in sorted(profile.upstreams):
         for version in (4, 6):
-            ps = f"{po} policy-statement EXPORT-{up}-V{version}"
+            ps = f"{po} policy-statement {profile.upstream_export(up, version)}"
             shared.append(f"{ps} term {profile.own_term} from prefix-list {profile.v(profile.own_prefix_list, version)}")
             shared.append(f"{ps} term {profile.own_term} then accept")
             shared.append(f"{ps} term CLIENTES from community {profile.customers_community}")
             shared.append(f"{ps} term CLIENTES then accept")
-            ips = f"{ipo} policy-statement EXPORT-{up}-V{version}"
+            ips = f"{ipo} policy-statement {profile.upstream_export(up, version)}"
             shared.append(f"{ips} term {profile.own_term} before term {profile.export_final_term}")
             shared.append(f"{ips} term CLIENTES before term {profile.export_final_term}")
     if customer:
@@ -342,8 +366,8 @@ def render(plan: bgpgen.Plan, profile: Profile) -> str:
         else:
             out.append(f"{ps} term TAG then community add {comm_name}")
 
-        ps = f"{po} policy-statement EXPORT-{nome}-V{version}"
-        export = f"EXPORT-{nome}-V{version}"
+        export = f"EXPORT-{nome}-V{version}" if customer else profile.upstream_export(nome, version)
+        ps = f"{po} policy-statement {export}"
         own = f"{ps} term {profile.own_term} from prefix-list {profile.v(profile.own_prefix_list, version)}"
         if customer and plan.exports_default and profile.customer_default_export:
             export = profile.v(profile.customer_default_export, version)

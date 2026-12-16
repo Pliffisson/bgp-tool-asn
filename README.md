@@ -176,6 +176,8 @@ asn-toolkit gen-config AS64511 --vendor junos --type customer \
 
 `accepted_no_roa` (opcional) lista prefixos seus sem ROA por motivo conhecido, como um bloco alugado cujo dono não emite ROA: `{"prefixo": "motivo"}`. No painel do seu AS, esses prefixos aparecem como "sem ROA · aceito", com o motivo, e não geram alerta. Não entram em nenhuma config gerada.
 
+Em `upstreams`, cada operadora é `"NOME": numero` (community `CM-UP-NOME`, export `EXPORT-NOME-Vx`). Se o export na caixa tiver outro nome, use `"NOME": {"id": numero, "export": "EXPORT-OUTRO-V{v}"}`.
+
 ---
 
 ## 📈 Monitoramento com Prometheus
