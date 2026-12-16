@@ -239,30 +239,6 @@ PAGE = r"""<!DOCTYPE html>
   button.link:hover { text-decoration: underline; filter: none; }
   .table-foot { margin: 0; padding: 10px 20px 14px; color: var(--muted); font-size: 12px; }
   .stats .stat.warn b { color: var(--warn-ink); }
-  .as-layout { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 22px; margin-top: 18px; }
-  .as-nav ul { list-style: none; margin: 0; padding: 0; position: sticky; top: 16px; }
-  .as-nav li.group { margin: 12px 0 4px; padding: 0 10px; color: var(--muted); font-size: 11px; font-weight: 650;
-                     letter-spacing: .05em; text-transform: uppercase; }
-  .as-nav button { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%;
-                   margin: 0; padding: 7px 10px; border-radius: 7px; background: transparent; color: var(--ink);
-                   font-size: 13px; font-weight: 500; text-align: left; }
-  .as-nav button.sub { padding-left: 24px; color: var(--muted); font-size: 12.5px; }
-  .as-nav button:hover:not(:disabled) { background: var(--bg); filter: none; }
-  .as-nav button[aria-current="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
-  .as-nav .count { font-variant-numeric: tabular-nums; color: var(--muted); font-weight: 500; }
-  .as-nav .count.warn { color: var(--warn-ink); font-weight: 650; }
-  .as-nav .count.crit { color: var(--err-ink); font-weight: 650; }
-  @media (max-width: 900px) {
-    .as-layout { grid-template-columns: 1fr; }
-    .as-nav ul { position: static; display: flex; gap: 4px; overflow-x: auto; padding-bottom: 4px; }
-    .as-nav li.group { display: none; }
-    .as-nav button, .as-nav button.sub { white-space: nowrap; padding-left: 10px; }
-  }
-  .as-main { min-width: 0; }
-  .as-main .table-wrap { margin: 0; border: 1px solid var(--line); border-radius: 10px; }
-  .as-main .tabs-head { margin: 0 0 12px; align-items: flex-end; }
-  .as-h { margin: 0; font-size: 15px; font-weight: 650; }
-  .as-main .tabs-head p { margin: 2px 0 0; }
   .f-ok { background: var(--ok); } .f-warn { background: var(--warn-fill); } .f-crit { background: var(--err-ink); }
   .f-neutral { background: var(--line-strong); } .f-accent { background: var(--accent); }
   .vis { display: inline-flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
@@ -337,8 +313,8 @@ PAGE = r"""<!DOCTYPE html>
   .panel-head h2 { margin: 0; font-size: 13px; font-weight: 650; }
   .panel-head p { margin: 0; color: var(--tx3); font-size: 11.5px; }
   .panel-pad { padding: 0 20px 20px; }
-  .d-row2 { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }
-  .d-row3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start; }
+  .d-row2 { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: stretch; }
+  .d-row3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
   @media (max-width: 1200px) { .d-row2 { grid-template-columns: 1fr; } }
   @media (max-width: 1100px) { .d-row3 { grid-template-columns: 1fr; } }
   label.sw { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--muted); font-size: 12px; font-weight: 500;
@@ -485,8 +461,26 @@ PAGE = r"""<!DOCTYPE html>
   .dash-search button { height: 28px; margin: 0; padding: 0 12px; border-radius: 8px; font-size: 12.5px; }
   #d-home { height: 34px; margin: 0; padding: 0 12px; border-radius: 10px; font-size: 12.5px; }
   @media (max-width: 640px) { .dash-search { flex: 1; } .dash-search input { width: 100%; } }
-  #d-detail .as-layout { margin: 0; padding: 4px 20px 20px; }
-  #d-detail .as-nav ul { top: 8px; }
+  .tabbar { display: flex; gap: 2px; margin: 0 20px; overflow-x: auto; border-bottom: 1px solid var(--line); scrollbar-width: thin; }
+  .tabbar button { position: relative; display: inline-flex; align-items: center; gap: 6px; flex: none; margin: 0; padding: 8px 10px;
+                   border-radius: 0; background: transparent; color: var(--muted); font-size: 12.5px; font-weight: 550; white-space: nowrap; }
+  .tabbar button:hover:not(:disabled) { color: var(--ink); filter: none; }
+  .tabbar button[aria-selected="true"] { color: var(--ink); }
+  .tabbar button[aria-selected="true"]::after { content: ""; position: absolute; right: 6px; bottom: -1px; left: 6px; height: 2px;
+                                                border-radius: 2px; background: var(--accent); }
+  .tabbar .count { padding: 0 6px; border-radius: 999px; background: var(--hv); color: var(--tx3); font: 500 10.5px var(--mono); }
+  .tabbar .count.warn { background: var(--warn-bg); color: var(--warn-ink); }
+  .tabbar .count.crit { background: var(--err-bg); color: var(--err-ink); }
+  .tab-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 20px 8px; }
+  .tab-tools p { flex: 1; min-width: 200px; margin: 0; color: var(--tx3); font-size: 11.5px; }
+  .tab-tools input { width: 180px; height: 28px; padding: 0 10px; font-family: var(--mono); font-size: 12px; }
+  .tab-body { flex: 1 1 0; min-height: 320px; overflow: auto; border-top: 1px solid var(--line); }
+  .tab-body thead th { position: sticky; top: 0; z-index: 1; background: var(--panel); box-shadow: inset 0 -1px 0 var(--line); }
+  .tab-body td { border-top: 1px solid var(--line); }
+  #d-detail .table-foot { margin: 0; padding: 8px 20px 12px; border-top: 1px solid var(--line); }
+  .d-flex { display: flex; flex-direction: column; }
+  .d-flex .chart { flex: 1; }
+  .d-flex .chart svg { position: absolute; top: 0; left: 4px; }
   .prof .rows { margin: 10px 0 0; }
   .prof .rows div { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 12px; }
   .prof .rows div:first-child { border-top: 0; }
@@ -554,7 +548,7 @@ PAGE = r"""<!DOCTYPE html>
     <div class="d-kpis" id="d-kpis"></div>
 
     <div class="d-row2">
-      <div class="panel">
+      <div class="panel d-flex">
         <div class="panel-head">
           <div class="t"><h2 id="d-chart-title"></h2><p id="d-chart-sub"></p></div>
           <label class="sw"><button type="button" class="switch" role="switch" aria-checked="true" id="d-compare"></button>Período anterior</label>
@@ -587,31 +581,20 @@ PAGE = r"""<!DOCTYPE html>
     </div>
 
     <div class="d-row2">
-      <div class="panel">
-        <div class="panel-head">
-          <div class="t"><h2>Prefixos anunciados</h2><p>RPKI, IRR e visibilidade de cada bloco · clique no título para ordenar</p></div>
-          <div class="range sm" role="group" aria-label="Família" id="d-fam"></div>
+      <div class="panel d-flex" id="d-detail">
+        <div class="panel-head"><div class="t"><h2>Detalhes do AS</h2><p>RIS, IRR, PeeringDB e RDAP · clique num ASN para consultá-lo</p></div></div>
+        <div class="tabbar" role="tablist" aria-label="Seções do AS" id="as-nav"></div>
+        <div class="tab-tools">
+          <p id="ai-panel-desc"></p>
+          <div class="range sm hidden" role="group" aria-label="Filtro da seção" id="ai-subtabs"></div>
+          <input id="ai-filter" type="search" placeholder="Filtrar" aria-label="Filtrar a lista">
         </div>
-        <div class="d-scroll"><table class="d-table"><thead><tr id="d-thead"></tr></thead><tbody id="d-rows"></tbody></table></div>
+        <div class="tab-body" role="tabpanel" aria-labelledby="ai-tab-on">
+          <table class="d-table"><thead><tr id="ai-thead"></tr></thead><tbody id="ai-rows"></tbody></table>
+        </div>
+        <p class="table-foot hidden" id="ai-foot"></p>
       </div>
       <div class="prof" id="d-profile"></div>
-    </div>
-
-    <div class="panel" id="d-detail">
-      <div class="panel-head"><div class="t"><h2>Detalhes do AS</h2><p>Listas completas do RIS, IRR, PeeringDB e RDAP · clique num ASN para consultá-lo</p></div></div>
-      <div class="as-layout">
-        <nav class="as-nav" aria-label="Seções da consulta"><ul id="as-nav"></ul></nav>
-        <div class="as-main">
-          <div class="tabs-head">
-            <div><h3 class="as-h" id="ai-panel-title"></h3><p class="muted" id="ai-panel-desc"></p></div>
-            <input id="ai-filter" type="search" placeholder="Filtrar" aria-label="Filtrar a lista">
-          </div>
-          <div class="table-wrap">
-            <table><thead><tr id="ai-thead"></tr></thead><tbody id="ai-rows"></tbody></table>
-            <p class="table-foot" id="ai-foot"></p>
-          </div>
-        </div>
-      </div>
     </div>
   </div>
 
@@ -1408,7 +1391,7 @@ PAGE = r"""<!DOCTYPE html>
       if (!asn) dHome = data.asn;
       const changed = !dash || dash.asn !== data.asn;
       dash = data;
-      if (changed) { asnPanel = "neighbours"; $("ai-filter").value = ""; dHover = -1; }
+      if (changed) { asnPanel = "prefixes"; dFam = "all"; $("ai-filter").value = ""; dHover = -1; }
       renderDash();
       loadDashDetail(data);
       if (!doctorStarted) { doctorStarted = true; testSources(); }
@@ -1439,7 +1422,7 @@ PAGE = r"""<!DOCTYPE html>
       info.warnings = (info.warnings || []).concat(["Visibilidade e nomes dos vizinhos indisponíveis: " + e.message]);
       setList($("d-warn"), info.warnings.concat(d.failed || []));
     }
-    renderFunnel(); renderDonut(); renderTable(); renderKpis(); renderPanel();
+    renderFunnel(); renderDonut(); renderKpis(); renderPanel();
   }
 
   function renderDash() {
@@ -1460,7 +1443,7 @@ PAGE = r"""<!DOCTYPE html>
     $("d-home").textContent = "Meu AS · " + home;
     renderTags(info);
     asnInfo = info;
-    renderRange(); renderKpis(); renderChart(); renderFunnel(); renderDonut(); renderHeat(); renderFam(); renderTable(); renderProfile();
+    renderRange(); renderKpis(); renderChart(); renderFunnel(); renderDonut(); renderHeat(); renderProfile();
     renderPanel();
     if (overview) renderOverview();
   }
@@ -1541,7 +1524,8 @@ PAGE = r"""<!DOCTYPE html>
     sw.setAttribute("aria-checked", String(dCompare && canPrev));
     sw.title = canPrev ? "Mostrar o período anterior tracejado" : "O painel guarda 12 meses: no 12M não há período anterior";
     const prev = dCompare && canPrev ? B.prev : null, cur = B.cur, n = cur.length, level = isLevel(dMetric);
-    const W = Math.max(280, (box.clientWidth || 720) - 8), H = 260, pl = 46, pr = 16, pt = 18, pb = 28;
+    const W = Math.max(280, (box.clientWidth || 720) - 8), H = Math.max(260, Math.min(420, (box.clientHeight || 268) - 8));
+    const pl = 46, pr = 16, pt = 18, pb = 28;
     const iw = W - pl - pr, ih = H - pt - pb;
     const vals = cur.concat(prev || []).filter((v) => v !== null);
     const rawMax = Math.max(1, ...vals) * (level ? 1.15 : 1);
@@ -1646,11 +1630,11 @@ PAGE = r"""<!DOCTYPE html>
   }
   $("d-compare").addEventListener("click", () => { dCompare = !dCompare; renderChart(); });
   if (typeof ResizeObserver === "function") {
-    let raf = 0, lastW = 0;
+    let raf = 0, lastW = 0, lastH = 0;
     new ResizeObserver((entries) => {
-      const w = Math.round(entries[0].contentRect.width);
-      if (!dash || w === lastW) return;
-      lastW = w;
+      const w = Math.round(entries[0].contentRect.width), h = Math.round(entries[0].contentRect.height);
+      if (!dash || (w === lastW && h === lastH)) return;
+      lastW = w; lastH = h;
       cancelAnimationFrame(raf);
       raf = requestAnimationFrame(renderChart);
     }).observe($("d-chart"));
@@ -1790,19 +1774,6 @@ PAGE = r"""<!DOCTYPE html>
     box.replaceChildren(grid, foot, mini);
   }
 
-  function renderFam() {
-    const rows = dash.info.prefix_rows || [];
-    const counts = { all: rows.length, 4: rows.filter((r) => !r.prefix.includes(":")).length, 6: rows.filter((r) => r.prefix.includes(":")).length };
-    $("d-fam").replaceChildren(...[["all", "Todos"], ["4", "IPv4"], ["6", "IPv6"]].map(([key, label]) => {
-      const b = el("button", null, label);
-      b.type = "button";
-      b.setAttribute("aria-pressed", String(dFam === key));
-      b.append(el("span", null, nf(counts[key])));
-      b.addEventListener("click", () => { dFam = key; renderFam(); renderTable(); });
-      return b;
-    }));
-  }
-
   function ipKey(p) {  // ordena prefixos pelo endereço, IPv4 antes de IPv6
     const [addr, len] = p.split("/");
     if (!addr.includes(":")) return "4" + addr.split(".").map((x) => x.padStart(3, "0")).join(".") + "/" + (len || "").padStart(3, "0");
@@ -1811,16 +1782,17 @@ PAGE = r"""<!DOCTYPE html>
     return "6" + full.map((x) => x.padStart(4, "0")).join(":") + "/" + (len || "").padStart(3, "0");
   }
   const RPKI_ORDER = { valid: 0, not_found: 1, unknown: 2 };
-  function renderTable() {
-    const info = dash.info, srcs = {};
+  // Aba Prefixos: a tabela do painel, com ordenação, família, fontes do IRR e visibilidade.
+  function renderPrefixTab(q) {
+    const info = asnInfo, srcs = {};
     for (const ro of info.route_objects || []) srcs[ro.prefix] = ro.sources || [];
     const cols = [["prefix", "Prefixo"], ["rpki", "RPKI"], ["irr", "IRR"], ["vis", "Visibilidade"]];
-    $("d-thead").replaceChildren(...cols.map(([key, label]) => {
+    $("ai-thead").replaceChildren(...cols.map(([key, label]) => {
       const th = el("th"), b = el("button", dSort.key === key ? "on" : null, label);
       th.scope = "col";
       b.type = "button";
       if (dSort.key === key) { b.append(el("span", null, dSort.dir > 0 ? "▲" : "▼")); th.setAttribute("aria-sort", dSort.dir > 0 ? "ascending" : "descending"); }
-      b.addEventListener("click", () => { dSort = { key, dir: dSort.key === key ? -dSort.dir : 1 }; renderTable(); });
+      b.addEventListener("click", () => { dSort = { key, dir: dSort.key === key ? -dSort.dir : 1 }; renderPanel(); });
       th.append(b);
       return th;
     }));
@@ -1830,15 +1802,17 @@ PAGE = r"""<!DOCTYPE html>
       irr: (r) => r.in_irr ? 0 : 1,
       vis: (r) => typeof r.visibility === "number" ? r.visibility : -1,
     }[dSort.key];
-    const rows = (info.prefix_rows || []).filter((r) => dFam === "all" || (dFam === "6") === r.prefix.includes(":"))
+    const rows = (info.prefix_rows || []).filter((r) => (dFam === "all" || (dFam === "6") === r.prefix.includes(":"))
+                                                       && (!q || r.prefix.toLowerCase().includes(q)))
       .slice().sort((a, b) => { const x = val(a), y = val(b); return (x < y ? -1 : x > y ? 1 : 0) * dSort.dir || (ipKey(a.prefix) < ipKey(b.prefix) ? -1 : 1); });
     if (!rows.length) {
-      const td = el("td", "no-rows", "Nenhum prefixo anunciado nesta família."); td.colSpan = 4;
+      const td = el("td", "no-rows", q ? "Nada encontrado para o filtro." : "Nenhum prefixo anunciado" + (dFam === "all" ? "." : " nesta família."));
+      td.colSpan = 4;
       const tr = el("tr"); tr.append(td);
-      $("d-rows").replaceChildren(tr);
-      return;
+      $("ai-rows").replaceChildren(tr);
+      return 0;
     }
-    $("d-rows").replaceChildren(...rows.map((r) => {
+    $("ai-rows").replaceChildren(...rows.slice(0, ROW_LIMIT).map((r) => {
       const tr = el("tr"), p = el("td");
       p.append(el("span", "mono", r.prefix));
       if (r.bogon) p.append(el("span", "sub", "bogon"));
@@ -1846,19 +1820,11 @@ PAGE = r"""<!DOCTYPE html>
       const ir = el("td"), list = srcs[r.prefix] || [];
       ir.append(badge(r.in_irr ? ["com objeto", "ok"] : ["sem objeto", "warn"]));
       if (list.length) ir.append(el("span", "sub srcs", list.join(" · ")));
-      const vi = el("td");
-      if (typeof r.visibility === "number") {
-        const g = (info.thresholds || {}).global || 90, lo = (info.thresholds || {}).low || 10;
-        const box = el("span", "vis"), bar = el("span", "vis-bar"), fill = el("i");
-        fill.className = r.visibility >= g ? "f-ok" : r.visibility >= lo ? "f-warn" : "f-crit";
-        fill.style.width = Math.max(2, r.visibility) + "%";
-        bar.append(fill);
-        box.append(bar, el("span", "mono", pct(r.visibility)));
-        vi.append(box);
-      } else vi.append(el("span", "pending", info.detail_state === "loading" ? "carregando…" : "sem dado"));
+      const vi = el("td"); vi.append(visCell(r));
       tr.append(p, rp, ir, vi);
       return tr;
     }));
+    return rows.length;
   }
 
   function renderTags(d) {
@@ -1968,7 +1934,7 @@ PAGE = r"""<!DOCTYPE html>
 
   // ---- Consulta de ASN: página do AS (IRR, RIPEstat, PeeringDB, RDAP) ----
   const ROW_LIMIT = 500;
-  let asnInfo = null, asnPanel = "neighbours";
+  let asnInfo = null, asnPanel = "prefixes";
   const speed = (m) => m >= 1000 ? (m / 1000).toLocaleString("pt-BR") + "G" : m + "M";
   const pct = (v) => v.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "%";
   const fam = (p, v) => p.includes(":") === (v === 6);
@@ -2102,47 +2068,62 @@ PAGE = r"""<!DOCTYPE html>
     ].filter((x) => x[1] !== "");
   }
 
-  function navItems(d) {
-    const kind = (t) => d.neighbours.filter((n) => n.type === t).length;
-    const issues = (k) => SECURITY.find((s) => s.key === k);
-    const secCount = (k) => issues(k).list(d).length;
-    const level = (k) => secCount(k) ? issues(k).level : "";
-    const totalIssues = SECURITY.reduce((a, s) => a + s.list(d).length, 0);
+  const NEIGHBOUR_TABS = ["neighbours", "provider", "customer", "uncertain"];
+  const tabOf = (key) => NEIGHBOUR_TABS.includes(key) ? "neighbours"
+    : SECURITY.some((x) => x.key === key) ? "security" : key;
+  function tabItems(d) {
+    const issues = SECURITY.reduce((a, x) => a + x.list(d).length, 0);
+    const crit = SECURITY.some((x) => x.level === "crit" && x.list(d).length);
     return [
-      ["group", "Conectividade"],
-      ["neighbours", "Vizinhos BGP", d.neighbours.length],
-      ["provider", "Operadoras", kind("provider"), "sub"],
-      ["customer", "Clientes", kind("customer"), "sub"],
-      ["uncertain", "Indefinidos", kind("uncertain"), "sub"],
       ["prefixes", "Prefixos", d.prefix_rows.length],
-      ["group", "IRR"],
+      ["neighbours", "Vizinhos", d.neighbours.length],
       ["routes", "Route objects", d.own_v4 + d.own_v6],
       ["assets", "AS-SETs", (d.as_set_rows || d.as_sets).length],
-      ["cone", "Cone", d.too_large ? "—" : d.cone_v4 + d.cone_v6, "sub"],
-      ["members", "ASNs", d.members_total, "sub"],
-      ["group", "Presença"],
+      ["cone", "Cone", d.too_large ? "—" : d.cone_v4 + d.cone_v6],
+      ["members", "ASNs", d.members_total],
       ["ixs", "IXs", d.ixs.length],
       ["facilities", "Facilidades", (d.facilities || []).length],
-      ["group", "Segurança"],
-      ["security", "Verificações", totalIssues, "", totalIssues ? "warn" : ""],
-      ...SECURITY.map((s) => [s.key, s.nav,
-                              s.key === "low_vis" && detailPending() ? "…" : secCount(s.key), "sub", level(s.key)]),
-      ["group", "Registro"],
-      ["registry", "RDAP e PeeringDB"],
+      ["security", "Segurança", issues, issues ? (crit ? "crit" : "warn") : ""],
+      ["registry", "Registro"],
     ];
+  }
+  function subItems(d, tab) {
+    const kind = (t) => d.neighbours.filter((n) => n.type === t).length;
+    if (tab === "neighbours") return [["neighbours", "Todos", d.neighbours.length], ["provider", "Operadoras", kind("provider")],
+                                      ["customer", "Clientes", kind("customer")], ["uncertain", "Indefinidos", kind("uncertain")]];
+    if (tab === "security") return [["security", "Resumo"], ...SECURITY.map((x) =>
+      [x.key, x.nav, x.key === "low_vis" && detailPending() ? "…" : x.list(d).length])];
+    if (tab === "prefixes") {
+      const v6 = d.prefix_rows.filter((r) => r.prefix.includes(":")).length;
+      return [["fam:all", "Todos", d.prefix_rows.length], ["fam:4", "IPv4", d.prefix_rows.length - v6], ["fam:6", "IPv6", v6]];
+    }
+    return [];
   }
 
   function renderNav() {
-    $("as-nav").replaceChildren(...navItems(asnInfo).map(([key, label, count, sub, lvl]) => {
-      const li = el("li");
-      if (key === "group") { li.className = "group"; li.textContent = label; return li; }
-      const b = el("button", sub || null); b.type = "button";
-      b.append(el("span", null, label));
+    const d = asnInfo, tab = tabOf(asnPanel);
+    $("as-nav").replaceChildren(...tabItems(d).map(([key, label, count, lvl]) => {
+      const b = el("button", null, label);
+      b.type = "button";
+      b.setAttribute("role", "tab");
+      b.setAttribute("aria-selected", String(key === tab));
+      if (key === tab) b.id = "ai-tab-on";
       if (count !== undefined) b.append(el("span", "count" + (lvl ? " " + lvl : ""), typeof count === "number" ? nf(count) : count));
-      if (key === asnPanel) b.setAttribute("aria-current", "true");
       b.addEventListener("click", () => selectPanel(key));
-      li.append(b);
-      return li;
+      return b;
+    }));
+    const subs = subItems(d, tab);
+    show($("ai-subtabs"), subs.length > 0);
+    $("ai-subtabs").replaceChildren(...subs.map(([key, label, count]) => {
+      const b = el("button", null, label);
+      b.type = "button";
+      const on = key.startsWith("fam:") ? dFam === key.slice(4) : key === asnPanel;
+      b.setAttribute("aria-pressed", String(on));
+      if (count !== undefined) b.append(el("span", null, typeof count === "number" ? nf(count) : count));
+      b.addEventListener("click", () => {
+        if (key.startsWith("fam:")) { dFam = key.slice(4); renderPanel(); } else selectPanel(key);
+      });
+      return b;
     }));
   }
 
@@ -2156,10 +2137,17 @@ PAGE = r"""<!DOCTYPE html>
     if (!asnInfo) return;
     renderNav();
     const t = PANELS[asnPanel];
-    $("ai-panel-title").textContent = t.title;
-    $("ai-panel-desc").textContent = t.desc || "";
-    const all = t.rows(asnInfo);
+    $("ai-panel-desc").textContent = (tabOf(asnPanel) !== asnPanel ? t.title + ". " : "") + (t.desc || "");
     const q = $("ai-filter").value.trim().toLowerCase();
+    if (asnPanel === "prefixes") {
+      const shown = renderPrefixTab(q), notes = [];
+      if (shown > ROW_LIMIT) notes.push("Mostrando " + nf(ROW_LIMIT) + " de " + nf(shown) + ". Use o filtro.");
+      if (asnInfo.prefix_rows.length > asnInfo.detail_limit) notes.push("RPKI e visibilidade só dos primeiros " + nf(asnInfo.detail_limit) + " prefixos.");
+      $("ai-foot").textContent = notes.join(" ");
+      show($("ai-foot"), notes.length > 0);
+      return;
+    }
+    const all = t.rows(asnInfo);
     const rows = q ? all.filter((r) => t.key(r).toLowerCase().includes(q)) : all;
     $("ai-thead").replaceChildren(...t.head.map((h) => { const th = el("th", null, h); th.scope = "col"; return th; }));
     if (!rows.length) {
