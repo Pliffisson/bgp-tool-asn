@@ -116,11 +116,14 @@ class DashboardRouteTest(unittest.TestCase):
             self.get(self.start() + "/api/dashboard?asn=xyz")
         self.assertEqual(ctx.exception.code, 400)
 
-    def test_page_has_dashboard_and_asn_view(self):
+    def test_lookup_opens_the_dashboard(self):
         with urllib.request.urlopen(self.start() + "/", timeout=5) as res:
             body = res.read().decode()
-        for marker in ('id="d-kpis"', 'id="d-chart"', 'id="view-asn"', 'href="#/asn"', 'id="asn-form"'):
+        # Consultar ASN e o painel sao a mesma pagina: busca no topo, detalhes do AS embaixo.
+        for marker in ('id="d-kpis"', 'id="d-chart"', 'id="asn-form"', 'id="d-detail"', 'id="as-nav"'):
             self.assertIn(marker, body)
+        self.assertNotIn('id="view-asn"', body)
+        self.assertNotIn('id="as-overview"', body)
 
 
 if __name__ == "__main__":

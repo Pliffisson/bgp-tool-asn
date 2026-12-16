@@ -263,33 +263,8 @@ PAGE = r"""<!DOCTYPE html>
   .as-main .tabs-head { margin: 0 0 12px; align-items: flex-end; }
   .as-h { margin: 0; font-size: 15px; font-weight: 650; }
   .as-main .tabs-head p { margin: 2px 0 0; }
-  .conn-title { margin: 0 0 10px; font-size: 15px; font-weight: 650; }
-  .conn-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 12px; margin-bottom: 24px; }
-  @media (max-width: 1100px) { .conn-grid { grid-template-columns: 1fr; } }
-  .conn-col { display: grid; gap: 10px; align-content: start; }
-  .conn-item { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; margin: 0;
-               padding: 14px 16px; border: 1px solid var(--line); border-left: 3px solid var(--edge, var(--line-strong));
-               border-radius: 10px; background: var(--panel); color: var(--ink); font-size: 14px; font-weight: 600;
-               text-align: left; }
-  .conn-item:hover:not(:disabled) { background: var(--bg); filter: none; }
-  .conn-item small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; font-weight: 400; }
-  .conn-item b, .conn-card .head b { font-size: 22px; font-variant-numeric: tabular-nums; }
-  .conn-card { border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
-  .conn-card .head { display: flex; justify-content: space-between; align-items: baseline; font-weight: 600; }
-  .meter { margin-top: 14px; }
-  .meter-label { display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; }
-  .meter-label span { color: var(--muted); font-weight: 500; font-size: 12px; }
-  .seg { display: flex; height: 8px; margin: 6px 0; border-radius: 999px; overflow: hidden; background: var(--bg);
-         box-shadow: inset 0 0 0 1px var(--line); }
-  .seg span { min-width: 0; }
   .f-ok { background: var(--ok); } .f-warn { background: var(--warn-fill); } .f-crit { background: var(--err-ink); }
   .f-neutral { background: var(--line-strong); } .f-accent { background: var(--accent); }
-  .legend { display: flex; flex-wrap: wrap; gap: 2px 14px; color: var(--muted); font-size: 12px; }
-  .legend span { display: inline-flex; align-items: center; gap: 5px; }
-  .legend i { width: 7px; height: 7px; border-radius: 50%; }
-  .kv { display: flex; justify-content: space-between; align-items: baseline; margin-top: 14px; font-size: 13px;
-        font-weight: 600; }
-  .kv b { font-size: 18px; font-variant-numeric: tabular-nums; }
   .vis { display: inline-flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
   .vis-bar { width: 64px; height: 6px; border-radius: 999px; overflow: hidden; background: var(--bg);
              box-shadow: inset 0 0 0 1px var(--line); }
@@ -500,6 +475,23 @@ PAGE = r"""<!DOCTYPE html>
   .ov-audit .table-wrap { margin: 0; }
   .ov-audit .msg { margin: 0 20px 12px; }
   a.btn.sm { padding: 5px 12px; font-size: 12.5px; }
+  .dash-tools { flex-wrap: wrap; justify-content: flex-end; }
+  .dash-search { display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 3px 0 10px; border: 1px solid var(--line);
+                 border-radius: 10px; background: var(--panel); transition: border-color .15s, box-shadow .15s; }
+  .dash-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+  .dash-search svg { flex: none; width: 15px; height: 15px; color: var(--tx3); }
+  .dash-search input { width: 210px; padding: 0; border: 0; background: transparent; font-family: var(--mono); font-size: 13px; box-shadow: none; }
+  .dash-search input:focus { box-shadow: none; }
+  .dash-search button { height: 28px; margin: 0; padding: 0 12px; border-radius: 8px; font-size: 12.5px; }
+  #d-home { height: 34px; margin: 0; padding: 0 12px; border-radius: 10px; font-size: 12.5px; }
+  @media (max-width: 640px) { .dash-search { flex: 1; } .dash-search input { width: 100%; } }
+  #d-detail .as-layout { margin: 0; padding: 4px 20px 20px; }
+  #d-detail .as-nav ul { top: 8px; }
+  .prof .rows { margin: 10px 0 0; }
+  .prof .rows div { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 12px; }
+  .prof .rows div:first-child { border-top: 0; }
+  .prof .rows span { color: var(--tx3); }
+  .prof .rows b { min-width: 0; overflow: hidden; font-weight: 550; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
 </style>
 </head>
 <body>
@@ -512,9 +504,6 @@ PAGE = r"""<!DOCTYPE html>
   <nav class="nav-group" aria-label="Painel">
     <p class="nav-label">Painel</p>
     <a class="nav-link" href="#/" data-view="overview">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
-      Visão geral</a>
-    <a class="nav-link" href="#/asn" data-view="asn">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
       Consultar ASN</a>
   </nav>
@@ -532,14 +521,21 @@ PAGE = r"""<!DOCTYPE html>
   <div class="dash-top">
     <span class="avatar" id="d-avatar" aria-hidden="true">·</span>
     <div class="dash-id">
-      <div class="dash-name"><h1 id="d-name">Visão geral</h1><span class="pill hidden" id="d-asn"></span></div>
+      <div class="dash-name"><h1 id="d-name">Consultar ASN</h1><span class="pill hidden" id="d-asn"></span></div>
       <div class="dash-sub" id="d-sub">Carregando…</div>
     </div>
     <div class="dash-tools">
+      <form id="asn-form" class="dash-search" autocomplete="off" role="search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="asn-q" placeholder="Consultar ASN, ex: AS64500" aria-label="ASN para consultar" required>
+        <button type="submit" id="asn-btn">Consultar</button>
+      </form>
+      <button type="button" class="secondary hidden" id="d-home" title="Voltar para o AS do perfil">Meu AS</button>
       <div class="range" role="group" aria-label="Período" id="d-range"></div>
       <button type="button" class="icon-btn" id="d-reload" title="Buscar de novo (ignora o cache de 10 min)" aria-label="Buscar de novo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 4v5h-5"/></svg></button>
     </div>
   </div>
+  <div class="tags hidden" id="ai-tags" style="margin:-8px 0 16px"></div>
   <div id="d-error" class="msg error hidden" role="alert"></div>
   <form id="d-form" class="panel hidden" autocomplete="off">
     <div class="panel-head"><div class="t"><h2>Qual ASN acompanhar?</h2>
@@ -600,6 +596,23 @@ PAGE = r"""<!DOCTYPE html>
       </div>
       <div class="prof" id="d-profile"></div>
     </div>
+
+    <div class="panel" id="d-detail">
+      <div class="panel-head"><div class="t"><h2>Detalhes do AS</h2><p>Listas completas do RIS, IRR, PeeringDB e RDAP · clique num ASN para consultá-lo</p></div></div>
+      <div class="as-layout">
+        <nav class="as-nav" aria-label="Seções da consulta"><ul id="as-nav"></ul></nav>
+        <div class="as-main">
+          <div class="tabs-head">
+            <div><h3 class="as-h" id="ai-panel-title"></h3><p class="muted" id="ai-panel-desc"></p></div>
+            <input id="ai-filter" type="search" placeholder="Filtrar" aria-label="Filtrar a lista">
+          </div>
+          <div class="table-wrap">
+            <table><thead><tr id="ai-thead"></tr></thead><tbody id="ai-rows"></tbody></table>
+            <p class="table-foot" id="ai-foot"></p>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 
   <div id="ov-error" class="msg error hidden" role="alert"></div>
@@ -617,46 +630,6 @@ PAGE = r"""<!DOCTYPE html>
         <tbody id="ov-rows"></tbody>
       </table>
     </div>
-  </div>
-</div>
-
-<div class="page hidden" id="view-asn">
-  <div class="page-head">
-    <div><h1>Consultar ASN</h1><p>A página completa de qualquer AS: IRR, anúncios, vizinhos, PeeringDB e RDAP</p></div>
-  </div>
-  <div class="stack">
-  <section>
-    <form id="asn-form" class="search-row" style="margin-top:0" autocomplete="off" role="search">
-      <input id="asn-q" placeholder="AS64500" aria-label="ASN para consultar" required inputmode="text">
-      <button type="submit" id="asn-btn">Consultar</button>
-    </form>
-    <div id="asn-error" class="msg error hidden" role="alert"></div>
-  </section>
-
-  <section id="asn-result" class="hidden" aria-live="polite">
-    <div class="asn-head">
-      <div><h2 id="ai-title"></h2><p class="muted" id="ai-sub"></p><div class="tags" id="ai-tags"></div></div>
-      <button type="button" class="secondary" id="ai-close">Fechar</button>
-    </div>
-    <div id="ai-warn" class="msg warn hidden"><ul class="warnings"></ul></div>
-    <div class="as-layout">
-      <nav class="as-nav" aria-label="Seções da consulta"><ul id="as-nav"></ul></nav>
-      <div class="as-main">
-        <div id="as-overview"></div>
-        <div id="as-table" class="hidden">
-          <div class="tabs-head">
-            <div><h3 class="as-h" id="ai-panel-title"></h3><p class="muted" id="ai-panel-desc"></p></div>
-            <input id="ai-filter" type="search" placeholder="Filtrar" aria-label="Filtrar a lista">
-          </div>
-          <div class="table-wrap">
-            <table><thead><tr id="ai-thead"></tr></thead><tbody id="ai-rows"></tbody></table>
-            <p class="table-foot" id="ai-foot"></p>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
   </div>
 </div>
 
@@ -1036,7 +1009,7 @@ PAGE = r"""<!DOCTYPE html>
     for (const opt of $("export_mode").options) if (EXPORT_LABELS[opt.value]) opt.textContent = EXPORT_LABELS[opt.value];
     $("local_asn").value = d.local_asn || "";
     if (meta.version) $("version").textContent = "v" + meta.version;
-    if (dash) renderProfile();
+    if (dash) renderDash();
     if (meta.profile) {
       $("brand-sub").textContent = meta.profile.name + " · AS" + meta.profile.local_asn;
       $("profile-label").textContent = "Usar perfil " + meta.profile.name + " (AS" + meta.profile.local_asn + ")";
@@ -1212,8 +1185,10 @@ PAGE = r"""<!DOCTYPE html>
 
   function renderOverview() {
     const o = overview;
-    show($("ov-body"), !!o.available);  // sem snapshot a auditoria simplesmente não aparece
-    if (!o.available) return;
+    // A auditoria é dos seus blocos: só aparece no painel do seu AS e se houver snapshot.
+    const mine = !!dash && dash.asn === homeAsn();
+    show($("ov-body"), !!o.available && mine);
+    if (!o.available || !mine) return;
     const when = o.generated_at ? new Date(o.generated_at) : null;
     const valid = when && !isNaN(when);
     $("ov-meta").textContent = (valid ? "Último check " + ago(when) + " (" + when.toLocaleString("pt-BR") + ")" : "Último check")
@@ -1319,8 +1294,14 @@ PAGE = r"""<!DOCTYPE html>
   const DASH_KEY = "asn-toolkit-dash-asn";
   const WEEKDAYS = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
   let dash = null, dRange = "30d", dMetric = "updates", dCompare = true, dFam = "all", dToken = 0;
-  let dSort = { key: "prefix", dir: 1 }, dHover = -1, dDonutHi = -1, dChartKey = "", doctorStarted = false;
+  let dSort = { key: "prefix", dir: 1 }, dHover = -1, dDonutHi = -1, dChartKey = "", doctorStarted = false, dHome = "";
 
+  // O AS "da casa": o do perfil; sem perfil, o escolhido neste navegador.
+  function homeAsn() {
+    if (dHome) return dHome;
+    if (meta && meta.profile) return "AS" + meta.profile.local_asn;
+    return localStorage.getItem(DASH_KEY) || "";
+  }
   const fmtN = (n) => n >= 1e6 ? (n / 1e6).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "M"
     : n >= 1e4 ? (n / 1e3).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "k" : nf(Math.round(n));
   function dayDate(i) { const d = new Date(dash.start + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + i); return d; }
@@ -1409,27 +1390,31 @@ PAGE = r"""<!DOCTYPE html>
     btn.disabled = true;
     error($("d-error"), "");
     show($("d-form"), false);
-    show($("d-loading"), !dash);
-    $("d-loading-title").textContent = "Montando o painel" + (asn ? " de " + asn : "") + "…";
+    show($("d-loading"), !dash || (!!asn && dash.asn !== asn));
+    $("d-loading-title").textContent = "Consultando " + (asn || "o AS do perfil") + "…";
     try {
       const q = [asn ? "asn=" + encodeURIComponent(asn) : "", refresh ? "refresh=1" : ""].filter(Boolean).join("&");
       const data = await api("/api/dashboard" + (q ? "?" + q : ""));
       if (token !== dToken) return;
       if (!data.available) {
         const stored = localStorage.getItem(DASH_KEY);
+        dHome = stored || "";
         if (stored && !asn) { loadDash(stored); return; }
         show($("d-loading"), false);
         show($("d-form"), true);
         $("d-sub").textContent = "Escolha o ASN que o painel acompanha";
         return;
       }
+      if (!asn) dHome = data.asn;
+      const changed = !dash || dash.asn !== data.asn;
       dash = data;
+      if (changed) { asnPanel = "neighbours"; $("ai-filter").value = ""; dHover = -1; }
       renderDash();
       loadDashDetail(data);
       if (!doctorStarted) { doctorStarted = true; testSources(); }
     } catch (e) {
       if (token !== dToken) return;
-      error($("d-error"), "Não foi possível montar o painel: " + e.message);
+      error($("d-error"), "Não foi possível consultar " + (asn || "o AS do perfil") + ": " + e.message);
       if (!dash) show($("d-form"), true);
     } finally {
       if (token === dToken) { btn.disabled = false; show($("d-loading"), false); }
@@ -1454,7 +1439,7 @@ PAGE = r"""<!DOCTYPE html>
       info.warnings = (info.warnings || []).concat(["Visibilidade e nomes dos vizinhos indisponíveis: " + e.message]);
       setList($("d-warn"), info.warnings.concat(d.failed || []));
     }
-    renderFunnel(); renderDonut(); renderTable(); renderKpis();
+    renderFunnel(); renderDonut(); renderTable(); renderKpis(); renderPanel();
   }
 
   function renderDash() {
@@ -1466,11 +1451,18 @@ PAGE = r"""<!DOCTYPE html>
     $("d-asn").textContent = d.asn; show($("d-asn"), true);
     const mainSet = (info.as_set_rows || []).find((s) => s.peeringdb) || (info.as_set_rows || [])[0];
     const when = new Date(d.generated_at);
-    $("d-sub").textContent = [mainSet && mainSet.name, nf((info.prefix_rows || []).length) + " prefixos anunciados",
+    $("d-sub").textContent = [mainSet && mainSet.name, nf((info.prefix_rows || []).length) + ((info.prefix_rows || []).length === 1 ? " prefixo anunciado" : " prefixos anunciados"),
       info.routing && info.routing.first_seen && "no BGP desde " + info.routing.first_seen.slice(0, 4),
       !isNaN(when) && "atualizado " + ago(when) + (d.cached ? " (cache)" : "")].filter(Boolean).join(" · ");
     setList($("d-warn"), (info.warnings || []).concat(d.failed || []));
+    const home = homeAsn();
+    show($("d-home"), !!home && d.asn !== home);
+    $("d-home").textContent = "Meu AS · " + home;
+    renderTags(info);
+    asnInfo = info;
     renderRange(); renderKpis(); renderChart(); renderFunnel(); renderDonut(); renderHeat(); renderFam(); renderTable(); renderProfile();
+    renderPanel();
+    if (overview) renderOverview();
   }
 
   function renderRange() {
@@ -1869,7 +1861,29 @@ PAGE = r"""<!DOCTYPE html>
     }));
   }
 
+  function renderTags(d) {
+    const p = d.peeringdb || {}, tags = [];
+    for (const s of d.as_set_rows || d.as_sets.map((name) => ({ name }))) {
+      const extra = [s.sources && s.sources.length ? s.sources.join("/") : "",
+                     s.members_total != null ? nf(s.members_total) + (s.members_total === 1 ? " ASN" : " ASNs") : "",
+                     s.peeringdb ? "PeeringDB" : ""].filter(Boolean).join(" · ");
+      const tag = el("span", "tag mono", s.name + (extra ? " · " + extra : ""));
+      tag.title = s.peeringdb ? "AS-SET declarado no PeeringDB" : "AS-SET encontrado no IRR";
+      tags.push(tag);
+    }
+    if (p.info_type) tags.push(el("span", "tag", p.info_type));
+    if (p.policy_general) tags.push(el("span", "tag", "Política: " + p.policy_general));
+    if (p.website && /^https?:\/\//i.test(p.website)) {
+      const a = el("a", "tag", "Site"); a.href = p.website; a.target = "_blank"; a.rel = "noopener noreferrer";
+      tags.push(a);
+    }
+    $("ai-tags").replaceChildren(...tags);
+    show($("ai-tags"), tags.length > 0);
+  }
+
+  // Cartão lateral: perfil do roteador no seu AS; registro e atalho para o gerador nos outros.
   function renderProfile() {
+    if (dash.asn !== homeAsn()) { renderRegistryCard(); return; }
     const box = $("d-profile"), pf = meta && meta.profile, info = dash.info, kids = [];
     const head = el("div", "prof-head");
     head.append(el("span", null, "Perfil do roteador"), el("span", "badge2" + (pf ? " on" : ""), pf ? "Ativo" : "Sem perfil"));
@@ -1892,38 +1906,69 @@ PAGE = r"""<!DOCTYPE html>
     go.type = "button";
     go.addEventListener("click", () => { location.hash = "#/gerador"; });
     kids.push(go);
-    const net = (info.ixs || []).map((x) => [x.name, x.speed ? speed(x.speed) : "", x.rs_peer ? "IX · route server" : "IX"])
-      .concat((info.facilities || []).map((f) => [f.name, [f.city, f.country].filter(Boolean).join("/"), "datacenter"]));
-    if (net.length) {
-      kids.push(el("div", "k", "Presença · PeeringDB"));
-      const ul = el("ul", "net");
-      for (const [name, right, kind] of net.slice(0, 6)) {
-        const li = el("li"), nm = el("span", "nm", name);
-        nm.title = kind + " · " + name;
-        li.append(nm, el("b", null, right || kind));
-        ul.append(li);
-      }
-      kids.push(ul);
-    }
-    const more = el("a", "more", "Abrir a página completa de " + dash.asn + " →");
-    more.href = "#/asn/" + dash.asn;
-    kids.push(more);
+    kids.push(...presence(info));
     box.replaceChildren(...kids);
   }
 
-  $("d-reload").addEventListener("click", () => loadDash(dash ? dash.asn : localStorage.getItem(DASH_KEY) || "", true));
+  function presence(info) {
+    const net = (info.ixs || []).map((x) => [x.name, x.speed ? speed(x.speed) : "", x.rs_peer ? "IX · route server" : "IX"])
+      .concat((info.facilities || []).map((f) => [f.name, [f.city, f.country].filter(Boolean).join("/"), "datacenter"]));
+    if (!net.length) return [];
+    const ul = el("ul", "net");
+    for (const [name, right, kind] of net.slice(0, 6)) {
+      const li = el("li"), nm = el("span", "nm", name);
+      nm.title = kind + " · " + name;
+      li.append(nm, el("b", null, right || kind));
+      ul.append(li);
+    }
+    return [el("div", "k", "Presença · PeeringDB" + (net.length > 6 ? " · " + net.length : "")), ul];
+  }
+
+  function renderRegistryCard() {
+    const info = dash.info, r = info.rdap || {}, p = info.peeringdb || {}, kids = [];
+    const head = el("div", "prof-head");
+    head.append(el("span", null, "Registro"), el("span", "badge2" + (r.handle ? " on" : ""), r.country || "RDAP"));
+    kids.push(head, el("div", "big", dash.asn));
+    const rows = el("div", "rows");
+    for (const [k, v] of [["Titular", r.owner], ["Registrado em", r.registered], ["Alterado em", r.changed],
+                          ["No BGP desde", info.routing && info.routing.first_seen], ["Tipo", p.info_type],
+                          ["Peering", p.policy_general],
+                          ["Prefixos declarados", p.info_prefixes4 != null ? (p.info_prefixes4 ?? "–") + " v4 · " + (p.info_prefixes6 ?? "–") + " v6" : ""]]) {
+      if (!v) continue;
+      const row = el("div"), b = el("b", null, v);
+      b.title = v;
+      row.append(el("span", null, k), b);
+      rows.append(row);
+    }
+    if (rows.children.length) kids.push(rows);
+    const go = el("button", "go", "Gerar sessão BGP com " + dash.asn);
+    go.type = "button";
+    go.title = "Abre o gerador com este ASN preenchido";
+    go.addEventListener("click", () => {
+      $("asn").value = dash.asn;
+      $("as_set").value = "";
+      location.hash = "#/gerador";
+      setTimeout(() => $("asn").focus(), 0);
+    });
+    kids.push(go, ...presence(info));
+    $("d-profile").replaceChildren(...kids);
+  }
+
+  $("d-reload").addEventListener("click", () => loadDash(dWant || "", true));
+  $("d-home").addEventListener("click", () => { location.hash = "#/"; });
   $("d-form").addEventListener("submit", (ev) => {
     ev.preventDefault();
     const v = $("d-asn-q").value.trim();
     if (!/^(AS)?\d{1,10}$/i.test(v)) { error($("d-error"), "Informe um ASN, ex: AS64500"); return; }
     const asn = "AS" + v.replace(/^AS/i, "");
     localStorage.setItem(DASH_KEY, asn);
+    dHome = asn;
     loadDash(asn);
   });
 
   // ---- Consulta de ASN: página do AS (IRR, RIPEstat, PeeringDB, RDAP) ----
   const ROW_LIMIT = 500;
-  let asnInfo = null, asnPanel = "overview", detailToken = 0;
+  let asnInfo = null, asnPanel = "neighbours";
   const speed = (m) => m >= 1000 ? (m / 1000).toLocaleString("pt-BR") + "G" : m + "M";
   const pct = (v) => v.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "%";
   const fam = (p, v) => p.includes(":") === (v === 6);
@@ -2057,96 +2102,19 @@ PAGE = r"""<!DOCTYPE html>
     ].filter((x) => x[1] !== "");
   }
 
-  function summary(d, v) {
-    const rows = d.prefix_rows.filter((r) => fam(r.prefix, v));
-    const seen = d.neighbours.filter((n) => n["v" + v] > 0);
-    const n = (f) => rows.filter(f).length;
-    return {
-      providers: seen.filter((x) => x.type === "provider").length,
-      customers: seen.filter((x) => x.type === "customer").length,
-      uncertain: seen.filter((x) => x.type === "uncertain").length,
-      prefixes: rows.length,
-      vis: { global: n((r) => visBucket(r.visibility) === "global"), partial: n((r) => visBucket(r.visibility) === "partial"),
-             low: n((r) => visBucket(r.visibility) === "low"),
-             none: n((r) => ["pending", ""].includes(visBucket(r.visibility))) },
-      rpki: { valid: n((r) => r.rpki === "valid"), invalid: n((r) => r.rpki === "invalid"),
-              unknown: n((r) => r.rpki === "unknown"), none: n((r) => !r.rpki) },
-      ro: { with: n((r) => r.route_object), without: n((r) => !r.route_object) },
-    };
-  }
-
-  function meter(label, side, parts) {
-    const box = el("div", "meter"), head = el("div", "meter-label", label);
-    if (side) head.append(el("span", null, side));
-    const bar = el("div", "seg"), legend = el("div", "legend");
-    for (const [count, cls, text] of parts) {
-      if (count > 0) { const s = el("span", cls); s.style.flexGrow = String(count); bar.append(s); }
-      if (count > 0 || cls !== "f-neutral") {
-        const item = el("span"), dot = el("i", cls);
-        item.append(dot, nf(count) + " " + text);
-        legend.append(item);
-      }
-    }
-    box.append(head, bar, legend);
-    return box;
-  }
-
-  function connItem(label, sub, value, edge, panel) {
-    const b = el("button", "conn-item"); b.type = "button";
-    b.style.setProperty("--edge", edge);
-    const text = el("span", null, label); text.append(el("small", null, sub));
-    b.append(text, el("b", null, nf(value)));
-    b.addEventListener("click", () => selectPanel(panel));
-    return b;
-  }
-
-  function renderAsOverview() {
-    const d = asnInfo, rs = d.routing || {}, out = [];
-    const t = d.thresholds;
-    for (const v of [4, 6]) {
-      const s = summary(d, v);
-      out.push(el("h3", "conn-title", "Conectividade IPv" + v));
-      const grid = el("div", "conn-grid"), col = el("div", "conn-col"), card = el("div", "conn-card");
-      col.append(connItem("Operadoras", "upstreams vistos no RIS", s.providers, "var(--accent)", "provider"),
-                 connItem("Clientes", "downstreams vistos no RIS", s.customers, "var(--ok)", "customer"),
-                 connItem("Indefinidos", "peering ou relação incerta", s.uncertain, "var(--line-strong)", "uncertain"));
-      const head = el("div", "head", "Prefixos"); head.append(el("b", null, nf(s.prefixes)));
-      card.append(head);
-      card.append(meter("Visibilidade", rs["visibility_v" + v] != null ? "AS visto por " + pct(rs["visibility_v" + v]) + " do RIS" : "", [
-        [s.vis.global, "f-ok", "global (≥" + t.global + "%)"], [s.vis.partial, "f-warn", "parcial"],
-        [s.vis.low, "f-crit", "baixa (<" + t.low + "%)"], [s.vis.none, "f-neutral", detailPending() ? "carregando" : "sem dado"]]));
-      card.append(meter("RPKI ROA", "", [[s.rpki.valid, "f-ok", "válido"], [s.rpki.invalid, "f-crit", "inválido"],
-        [s.rpki.unknown, "f-neutral", "sem ROA"], [s.rpki.none, "f-neutral", "sem dado"]]));
-      card.append(meter("Route object", "", [[s.ro.with, "f-ok", "com objeto"], [s.ro.without, "f-warn", "sem objeto"]]));
-      const space = v === 4 ? rs.ips_v4 : rs.s48_v6;
-      if (space != null) {
-        const kv = el("div", "kv", v === 4 ? "Endereços IPv4" : "Blocos /48");
-        kv.append(el("b", null, space >= 10000 ? (space / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " mil" : nf(space)));
-        card.append(kv);
-      }
-      grid.append(col, card);
-      out.push(grid);
-    }
-    out.push(el("p", "note", "Fontes: RIPEstat (anúncios, vizinhos e visibilidade nos coletores RIS), IRR da NTT (route objects, AS-SETs e ROAs), "
-      + "PeeringDB e RDAP. A relação operadora/cliente é a que o RIS infere pelos caminhos."));
-    $("as-overview").replaceChildren(...out);
-  }
-
   function navItems(d) {
-    const s4 = summary(d, 4), s6 = summary(d, 6);
     const kind = (t) => d.neighbours.filter((n) => n.type === t).length;
     const issues = (k) => SECURITY.find((s) => s.key === k);
     const secCount = (k) => issues(k).list(d).length;
     const level = (k) => secCount(k) ? issues(k).level : "";
     const totalIssues = SECURITY.reduce((a, s) => a + s.list(d).length, 0);
     return [
-      ["overview", "Visão geral"],
       ["group", "Conectividade"],
       ["neighbours", "Vizinhos BGP", d.neighbours.length],
       ["provider", "Operadoras", kind("provider"), "sub"],
       ["customer", "Clientes", kind("customer"), "sub"],
       ["uncertain", "Indefinidos", kind("uncertain"), "sub"],
-      ["prefixes", "Prefixos", s4.prefixes + s6.prefixes],
+      ["prefixes", "Prefixos", d.prefix_rows.length],
       ["group", "IRR"],
       ["routes", "Route objects", d.own_v4 + d.own_v6],
       ["assets", "AS-SETs", (d.as_set_rows || d.as_sets).length],
@@ -2185,11 +2153,8 @@ PAGE = r"""<!DOCTYPE html>
   }
 
   function renderPanel() {
+    if (!asnInfo) return;
     renderNav();
-    const overview = asnPanel === "overview";
-    show($("as-overview"), overview);
-    show($("as-table"), !overview);
-    if (overview) { renderAsOverview(); return; }
     const t = PANELS[asnPanel];
     $("ai-panel-title").textContent = t.title;
     $("ai-panel-desc").textContent = t.desc || "";
@@ -2219,95 +2184,38 @@ PAGE = r"""<!DOCTYPE html>
     show($("ai-foot"), notes.length > 0);
   }
 
-  async function consultAsn(value) {
-    $("asn-q").value = value;
-    const btn = $("asn-btn");
-    btn.disabled = true; btn.textContent = "Consultando…";
-    error($("asn-error"), "");
-    try {
-      asnInfo = await api("/api/asn", { asn: value });
-      asnInfo.detail_state = "loading";
-      asnPanel = "overview"; $("ai-filter").value = "";
-      renderAsn();
-      $("asn-result").scrollIntoView({ behavior: "smooth", block: "start" });
-      loadDetail(asnInfo);
-    } catch (e) {
-      error($("asn-error"), e.message);
-    } finally {
-      btn.disabled = false; btn.textContent = "Consultar";
-    }
-  }
-
-  // Segunda etapa: visibilidade por prefixo e nomes dos vizinhos (muitas consultas ao RIPEstat).
-  async function loadDetail(d) {
-    const token = ++detailToken;
-    try {
-      const x = await api("/api/asn/detail", { asn: d.asn,
-        prefixes: d.prefix_rows.slice(0, d.detail_limit).map((r) => r.prefix),
-        asns: d.neighbours.slice(0, 60).map((n) => n.asn) });
-      if (token !== detailToken || asnInfo !== d) return;  // outra consulta começou
-      for (const r of d.prefix_rows) if (r.prefix in x.visibility) r.visibility = x.visibility[r.prefix];
-      for (const n of d.neighbours) n.name = x.names[n.asn] || "";
-      d.detail_state = "done";
-      if (x.failed.visibility) d.warnings.push("RIPEstat: sem visibilidade para " + x.failed.visibility + " prefixo(s)");
-    } catch (e) {
-      if (token !== detailToken || asnInfo !== d) return;
-      d.detail_state = "error";
-      d.warnings.push("Visibilidade e nomes indisponíveis: " + e.message);
-    }
-    setList($("ai-warn"), d.warnings || []);
-    renderPanel();
-  }
-
-  function renderAsn() {
-    const d = asnInfo, r = d.rdap || {}, p = d.peeringdb || {};
-    show($("asn-result"), true);
-    $("ai-title").textContent = d.asn + (d.name ? " · " + d.name : "");
-    $("ai-sub").textContent = [r.owner, r.country, r.registered && "registrado em " + r.registered,
-                               d.routing && d.routing.first_seen && "no BGP desde " + d.routing.first_seen]
-                              .filter(Boolean).join(" · ") || "Sem dados de registro (RDAP)";
-    const tags = [];
-    for (const s of d.as_set_rows || d.as_sets.map((name) => ({ name }))) {
-      const extra = [s.sources && s.sources.length ? s.sources.join("/") : "",
-                     s.members_total != null ? nf(s.members_total) + (s.members_total === 1 ? " ASN" : " ASNs") : "",
-                     s.peeringdb ? "PeeringDB" : ""].filter(Boolean).join(" · ");
-      const tag = el("span", "tag mono", s.name + (extra ? " · " + extra : ""));
-      tag.title = s.peeringdb ? "AS-SET declarado no PeeringDB" : "AS-SET encontrado no IRR";
-      tags.push(tag);
-    }
-    if (p.info_type) tags.push(el("span", "tag", p.info_type));
-    if (p.policy_general) tags.push(el("span", "tag", "Política: " + p.policy_general));
-    if (p.website && /^https?:\/\//i.test(p.website)) {
-      const a = el("a", "tag", "Site"); a.href = p.website; a.target = "_blank"; a.rel = "noopener noreferrer";
-      tags.push(a);
-    }
-    $("ai-tags").replaceChildren(...tags);
-    setList($("ai-warn"), d.warnings || []);
-    renderPanel();
+  // Consultar = abrir o painel do ASN (o endereço #/asn/AS64500 pode ser salvo ou compartilhado).
+  function consultAsn(value) {
+    const v = String(value || "").trim();
+    if (!/^(AS)?\d{1,10}$/i.test(v)) { error($("d-error"), "Informe um ASN, ex: AS64500"); return; }
+    const asn = "AS" + v.replace(/^AS/i, "");
+    $("asn-q").value = "";
+    if (location.hash === "#/asn/" + asn) loadDash(asn); else location.hash = "#/asn/" + asn;
   }
 
   $("asn-form").addEventListener("submit", (ev) => { ev.preventDefault(); consultAsn($("asn-q").value.trim()); });
   $("ai-filter").addEventListener("input", renderPanel);
-  $("ai-close").addEventListener("click", () => { show($("asn-result"), false); asnInfo = null; detailToken++; });
 
-  // ---- Navegação por hash: #/ (visão geral), #/asn[/AS64500] e #/gerador ----
-  const VIEWS = { "": ["overview", "Visão geral"], "asn": ["asn", "Consultar ASN"], "gerador": ["generator", "Gerador BGP"] };
+  // ---- Navegação por hash: #/ (meu AS), #/asn/AS64500 (qualquer AS) e #/gerador ----
+  const VIEWS = { "": ["overview", "Consultar ASN"], "asn": ["overview", "Consultar ASN"], "gerador": ["generator", "Gerador BGP"] };
+  let dWant = null;  // ASN pedido pela rota ("" = o do perfil)
   function route() {
     const parts = location.hash.replace(/^#\/?/, "").split("/");
     const [view, title] = VIEWS[parts[0]] || VIEWS[""];
-    for (const v of ["overview", "asn", "generator"]) show($("view-" + v), view === v);
+    for (const v of ["overview", "generator"]) show($("view-" + v), view === v);
     document.querySelectorAll(".nav-link").forEach((a) => {
       if (a.dataset.view === view) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
     });
-    document.title = title + " · ASN Toolkit";
-    if (view === "overview" && !loaded) { loaded = true; loadDash(""); loadOverview(); }
-    if (view === "overview" && dash) renderChart();  // a largura do gráfico pode ter mudado escondido
-    if (view === "asn") {
-      const want = /^AS\d{1,10}$/i.test(parts[1] || "") ? parts[1].toUpperCase() : "";
-      if (want && (!asnInfo || asnInfo.asn !== want)) consultAsn(want);
-      else if (!want) $("asn-q").focus();
+    if (view === "overview") {
+      const want = parts[0] === "asn" && /^AS\d{1,10}$/i.test(parts[1] || "") ? parts[1].toUpperCase() : "";
+      document.title = (want || "Meu AS") + " · ASN Toolkit";
+      if (want !== dWant) { dWant = want; loadDash(want); window.scrollTo(0, 0); }
+      else if (dash) renderChart();  // a largura do gráfico pode ter mudado com a página escondida
+      if (!loaded) { loaded = true; loadOverview(); }
+    } else {
+      document.title = title + " · ASN Toolkit";
+      window.scrollTo(0, 0);
     }
-    window.scrollTo(0, 0);
   }
   window.addEventListener("hashchange", route);
   route();
