@@ -110,6 +110,60 @@ class ProfileTest(unittest.TestCase):
         self.assertNotIn("enforce-first-as", config)
         self.assertNotIn("BGP-ASPATH", config)
 
+class BlackholeTest(unittest.TestCase):
+    """RFC 7999: 65535:666 dentro dos blocos do cliente, antes das recusas, no-export."""
+
+    def test_junos_first_import_and_discard(self):
+        config = bgpgen.generate(spec(neighbor_v6="2001:db8::1", prefixes_v6=["2001:db8:100::/48"]))["config"]
+        self.assertIn("route-filter-list BGPV4-BLACKHOLE-CLI 198.18.0.0/24 orlonger", config)
+        self.assertIn("term BLACKHOLE from community BGP-BLACKHOLE", config)
+        self.assertIn("term BLACKHOLE then next-hop discard", config)
+        self.assertIn("members [ 65535:666 no-export large:64496:1:666 ]", config)
+        group = [l for l in config.splitlines() if l.startswith("set protocols bgp group BGP-CLI-v4 import")]
+        self.assertEqual(group[0], "set protocols bgp group BGP-CLI-v4 import BGPV4-BLACKHOLE-CLI")
+        self.assertIn("BGPV6-BLACKHOLE-CLI", config)
+
+    def test_full_export_drops_blackholes(self):
+        for vendor in bgpgen.VENDORS:
+            config = bgpgen.generate(spec(vendor=vendor, export_mode="full"))["config"]
+            self.assertIn("65535:666", config, vendor)
+        junos = bgpgen.generate(spec(export_mode="full"))["config"]
+        self.assertLess(junos.index("EXPORT-CLI-V4 term BLACKHOLE then reject"), junos.index("EXPORT-CLI-V4 term TUDO"))
+
+    def test_huawei_node_before_rejects(self):
+        config = bgpgen.generate(spec(vendor="huawei"))["config"]
+        self.assertIn("route-policy IMPORT-CLI-V4 permit node 5", config)
+        self.assertIn("greater-equal 24 less-equal 32", config)
+        self.assertIn("apply ip-address next-hop 192.0.2.1", config)
+        self.assertIn("ip route-static 192.0.2.1 255.255.255.255 NULL0", config)
+
+    def test_iosxr_and_routeros(self):
+        xr = bgpgen.generate(spec(vendor="iosxr"))["config"]
+        self.assertIn("set next-hop discard", xr)
+        self.assertLess(xr.index("set next-hop discard"), xr.index("if destination in BGPV4-BOGONS"))
+        ros = bgpgen.generate(spec(vendor="routeros"))["config"]
+        self.assertIn("bgp-communities includes 65535:666 && dst in 198.18.0.0/24", ros)
+        self.assertIn("set blackhole yes", ros)
+
+    def test_disabled(self):
+        config = bgpgen.generate(spec(blackhole=False))["config"]
+        self.assertNotIn("BGPV4-BLACKHOLE-CLI", config)
+        self.assertNotIn("next-hop discard", config)
+
+    def test_only_customer(self):
+        for kind in ("peer", "upstream", "ixrs"):
+            config = bgpgen.generate(spec(session_type=kind))["config"]
+            self.assertNotIn("next-hop discard", config, kind)
+
+    def test_profile(self):
+        profile = perfil.Profile.load(EXAMPLE_PROFILE)
+        result = bgpgen.generate(spec(local_asn=profile.local_asn, profile=profile, community_id=456))
+        config = result["config"]
+        self.assertIn("term BLACKHOLE from prefix-list-filter PL-V4-CLI orlonger", config)
+        group = [l for l in config.splitlines() if l.startswith("set protocols bgp group BGP-CLI-v4 import")]
+        self.assertEqual(group[0], "set protocols bgp group BGP-CLI-v4 import BGPV4-BLACKHOLE-CLI")
+        self.assertTrue(any("Blackhole" in item for item in result["checklist"]))
+
 
 if __name__ == "__main__":
     unittest.main()

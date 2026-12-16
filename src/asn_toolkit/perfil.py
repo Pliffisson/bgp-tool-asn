@@ -275,6 +275,11 @@ def render(plan: bgpgen.Plan, profile: Profile) -> str:
         out.append(f"{po} as-path {plan.aspath_name} {bgpgen.junos_cone_regex(plan)}")
         if plan.rejects_transit:
             out.append(f"{po} as-path {plan.transit_asns} {bgpgen.junos_transit_regex()}")
+        if plan.accepts_blackhole:
+            # 'community set' troca tudo o que o cliente mandou: 65535:666 + no-export + marca de blackhole.
+            out.append(f"{po} community {plan.blackhole_community} members {bgpgen.BLACKHOLE_COMMUNITY}")
+            out.append(f"{po} community {plan.blackhole_mark} members "
+                       f"[ {bgpgen.BLACKHOLE_COMMUNITY} no-export large:{plan.blackhole_tag} ]")
         lists = {}
         for version in (4, 6):
             if plan.accept[version]:
@@ -293,6 +298,15 @@ def render(plan: bgpgen.Plan, profile: Profile) -> str:
         out.append("")
         out.append(f"# ---- IPv{version} ----")
         ps = f"{po} policy-statement BGPV{version}-TAG-{nome}"
+        if customer and plan.accepts_blackhole:
+            # Primeira politica do import: um /32 cairia nos filtros da CLIENTE-IMPORT.
+            bh = f"{po} policy-statement {plan.blackhole_list(version)}"
+            out.append(f"{bh} term BLACKHOLE from community {plan.blackhole_community}")
+            out.append(f"{bh} term BLACKHOLE from prefix-list-filter PL-V{version}-{nome} orlonger")
+            out.append(f"{bh} term BLACKHOLE from as-path {plan.aspath_name}")
+            out.append(f"{bh} term BLACKHOLE then community set {plan.blackhole_mark}")
+            out.append(f"{bh} term BLACKHOLE then next-hop discard")
+            out.append(f"{bh} term BLACKHOLE then accept")
         if customer:
             if plan.rejects_transit:
                 out.append(f"{ps} term TRANSITO-ASNS from as-path {plan.transit_asns}")
@@ -319,6 +333,8 @@ def render(plan: bgpgen.Plan, profile: Profile) -> str:
             out.append(own)
             out.append(f"{ps} term {profile.own_term} then accept")
             if customer and plan.exports_full:
+                out.append(f"{ps} term BLACKHOLE from community {plan.blackhole_community}")
+                out.append(f"{ps} term BLACKHOLE then reject")
                 out.append(f"{ps} term TUDO from protocol bgp")
                 out.append(f"{ps} term TUDO then accept")
             else:
@@ -333,6 +349,8 @@ def render(plan: bgpgen.Plan, profile: Profile) -> str:
         out.append(f"{group} peer-as {spec.peer_asn}")
         if customer:
             out.append(f"{group} enforce-first-as")
+        if customer and plan.accepts_blackhole:
+            out.append(f"{group} import {plan.blackhole_list(version)}")
         out.append(f"{group} import {profile.v(imports[0], version)}")
         out.append(f"{group} import BGPV{version}-TAG-{nome}")
         out.append(f"{group} import {profile.v(imports[1], version)}")
@@ -361,12 +379,16 @@ def render(plan: bgpgen.Plan, profile: Profile) -> str:
                 else "cone grande demais para listar")
         head.append(f"# AS-PATH: comeca com AS{spec.peer_asn}, {cone}"
                     + (", sem grandes operadoras" if plan.rejects_transit else ""))
+        if plan.accepts_blackhole:
+            head.append(f"# Blackhole: aceita {bgpgen.BLACKHOLE_COMMUNITY} dentro de PL-Vx-{nome} "
+                        "(next-hop discard, no-export)")
     head.append(f"# Community: {comm_name} = {profile.large(base, comm_id)}" + (" (ja existe)" if comm_exists else " (nova)"))
     for version in families:
         imports = (profile.customer_import, profile.customer_final) if customer else (
             profile.upstream_import, profile.upstream_final)
+        first = f"{plan.blackhole_list(version)} -> " if customer and plan.accepts_blackhole else ""
         head.append(
-            f"# IPv{version}: BGP-{nome}-v{version}  import {profile.v(imports[0], version)} -> "
+            f"# IPv{version}: BGP-{nome}-v{version}  import {first}{profile.v(imports[0], version)} -> "
             f"BGPV{version}-TAG-{nome} -> {profile.v(imports[1], version)}"
         )
     head.append("# REVISE ANTES DE APLICAR. Nada aqui foi aplicado no roteador.")
@@ -415,6 +437,8 @@ def checklist(plan: bgpgen.Plan, profile: Profile) -> list[str]:
             "Cliente com cliente novo (ASN fora do AS-SET) tera as rotas recusadas pelo filtro de AS-PATH: "
             "peca para atualizar o AS-SET e gere de novo"
         )
+    if customer:
+        items += [i for i in bgpgen.blackhole_checklist(plan) if "Huawei" not in i and "RouterOS" not in i]
     if spec.rpki and customer:
         items.append("Sessao RPKI (RTR) configurada e sincronizada no roteador; sem ela nenhuma rota e marcada como invalida")
     if not customer:

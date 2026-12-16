@@ -467,6 +467,9 @@ PAGE = r"""<!DOCTYPE html>
             <ul id="guard-list"></ul>
             <p class="guard-warn hidden" id="guard-warn"></p>
           </div>
+          <label class="check hidden" id="blackhole-wrap"><input type="checkbox" id="blackhole" name="blackhole" checked>
+            <span>Aceitar blackhole do cliente (community 65535:666)
+              <span class="hint">RFC 7999: descarta na sua rede o IP atacado, só dentro dos blocos dele; não repassa (no-export)</span></span></label>
           <label class="check hidden" id="default-wrap"><input type="checkbox" id="accept_default" name="accept_default">
             <span>Aceitar rota default do upstream</span></label>
         </fieldset>
@@ -683,6 +686,9 @@ PAGE = r"""<!DOCTYPE html>
     if (!leaked.length) {
       items.push(li("Recusa rotas com operadoras grandes no caminho: ", mono(transit.join(" "))));
     }
+    if ($("blackhole").checked) {
+      items.push(li("Blackhole: rota com ", mono("65535:666"), " dentro dos blocos do cliente é descartada na sua rede e não é repassada"));
+    }
     $("guard-list").replaceChildren(...items);
     const warn = $("guard-warn");
     warn.textContent = leaked.length
@@ -694,6 +700,7 @@ PAGE = r"""<!DOCTYPE html>
     const t = sessionType();
     show($("export-wrap"), t === "customer");
     show($("default-wrap"), t === "upstream");
+    show($("blackhole-wrap"), t === "customer");
     syncVendorFields();
     if (lookup && lookup.suggested_max_prefix) {
       const s = lookup.suggested_max_prefix[t];
@@ -769,6 +776,7 @@ PAGE = r"""<!DOCTYPE html>
   $("peer_name").addEventListener("input", () => { $("peer_name").dataset.auto = "0"; });
   $("short_name").addEventListener("input", () => { $("short_name").dataset.auto = "0"; });
   $("vendor").addEventListener("change", syncVendorFields);
+  $("blackhole").addEventListener("change", renderGuard);
   $("use_profile").addEventListener("change", syncVendorFields);
 
   function withSource(p) {
@@ -816,6 +824,7 @@ PAGE = r"""<!DOCTYPE html>
         name_prefix: f("name_prefix"), include_shared: $("include_shared").checked,
         short_name: f("short_name"), role_policies: f("role_policies"),
         use_profile: $("use_profile").checked, community_id: f("community_id"),
+        blackhole: $("blackhole").checked,
       });
       $("result-title").textContent = r.session_name + " · " + r.vendor_name;
       $("config").textContent = r.config;

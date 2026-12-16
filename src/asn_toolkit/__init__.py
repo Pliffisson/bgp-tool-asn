@@ -1504,6 +1504,7 @@ def build_spec(payload: dict[str, Any], data: dict[str, Any] | None,
         role_policies=str(payload.get("role_policies") or "auto"),
         profile=profile if str(payload.get("vendor") or "") == "junos" else None,
         community_id=number("community_id"),
+        blackhole=payload.get("blackhole", True) not in (False, "false", "0", 0),
         cone_asns=[int(m[2:]) for m in (str(x).upper() for x in data.get("members") or [])
                    if re.fullmatch(r"AS\d{1,10}", m)],
     )
@@ -1543,6 +1544,7 @@ def cmd_gen_config(args: argparse.Namespace) -> int:
         "short_name": args.short_name,
         "role_policies": args.role_policies,
         "community_id": args.community_id,
+        "blackhole": not args.no_blackhole,
     }
     try:
         profile = perfil.Profile.load(args.profile) if args.profile else None
@@ -2041,6 +2043,8 @@ def build_parser() -> argparse.ArgumentParser:
     gen.add_argument("--max-prefix-v6", type=int, help="limite de prefixos IPv6 (padrao: sugerido)")
     gen.add_argument("--accept-default", action="store_true", help="upstream: aceitar rota default")
     gen.add_argument("--no-rpki", action="store_true", help="nao descartar rotas RPKI invalidas")
+    gen.add_argument("--no-blackhole", action="store_true",
+                     help="cliente: nao aceitar blackhole (community 65535:666, RFC 7999)")
     gen.add_argument(
         "--name-prefix", default=os.environ.get("ASN_TOOLKIT_NAME_PREFIX", bgpgen.DEFAULT_OBJECT_PREFIX),
         help="prefixo opcional em todos os nomes, ex.: LAB (env ASN_TOOLKIT_NAME_PREFIX)",
