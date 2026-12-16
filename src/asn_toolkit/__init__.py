@@ -238,11 +238,6 @@ def get_announced_prefixes(asn: str, timeout: float) -> list[str]:
     return sorted({item.get("prefix") for item in prefixes if item.get("prefix")})
 
 
-def get_routing_status(prefix: str, timeout: float) -> dict[str, Any]:
-    result = fetch_json(ripe_url("routing-status", prefix), timeout)
-    return result.data.get("data", {})
-
-
 def get_rpki_validation(prefix: str, origin: str | None, timeout: float) -> dict[str, Any]:
     if not origin:
         return {"status": "unknown", "reason": "origin ausente"}
