@@ -26,7 +26,15 @@ import urllib.request
 from collections import Counter
 from dataclasses import dataclass
 from html.parser import HTMLParser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Iterable
+
+try:  # instalado como pacote
+    from . import bgpgen, perfil, webui
+except ImportError:  # executado direto: python3 src/asn_toolkit/__init__.py
+    import bgpgen  # type: ignore[no-redef]
+    import perfil  # type: ignore[no-redef]
+    import webui  # type: ignore[no-redef]
 
 
 CYAN = "\033[96m"
@@ -343,6 +351,166 @@ def peeringdb_net(asn: str, timeout: float) -> dict[str, Any] | None:
     url = "https://www.peeringdb.com/api/net?" + urllib.parse.urlencode({"asn": clean})
     data = fetch_json(url, timeout).data.get("data", [])
     return data[0] if data else None
+
+
+IRRD_GRAPHQL_URL = "https://rr.ntt.net/graphql/"
+IRR_MIN_TIMEOUT = 45.0
+# Acima disso o AS-SET e de operadora (ex.: AS-CTBC tem 13 mil ASNs e 1,3 milhao
+# de prefixos): prefix-list estatica nao serve e a expansao estoura a memoria.
+DEFAULT_MAX_SET_MEMBERS = 500
+_AS_SET_NAME = re.compile(r"AS[A-Za-z0-9_.:-]*", re.I)
+
+
+def post_json(url: str, payload: dict[str, Any], timeout: float) -> Any:
+    request = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode(),
+        method="POST",
+        headers={
+            "Accept": "application/json",
+            "Content-Type": "application/json",
+            "User-Agent": "asn-toolkit/1.0 (+https://github.com/local/asn-toolkit)",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            charset = response.headers.get_content_charset() or "utf-8"
+            body = response.read().decode(charset, "replace")
+    except urllib.error.HTTPError as exc:
+        raise ToolError(f"HTTP {exc.code} ao consultar {url}") from exc
+    except urllib.error.URLError as exc:
+        raise ToolError(f"Falha de rede ao consultar {url}: {exc.reason}") from exc
+    except TimeoutError as exc:
+        raise ToolError(f"Timeout ao consultar {url}") from exc
+    try:
+        return json.loads(body)
+    except json.JSONDecodeError as exc:
+        raise ToolError(f"Resposta JSON invalida em {url}") from exc
+
+
+def irr_graphql(query: str, timeout: float) -> dict[str, Any]:
+    """Consulta o GraphQL do IRRd (HTTPS; dispensa whois na porta 43)."""
+    result = post_json(IRRD_GRAPHQL_URL, {"query": query}, max(timeout, IRR_MIN_TIMEOUT))
+    if result.get("errors"):
+        message = "; ".join(str(err.get("message", err)) for err in result["errors"])
+        raise ToolError(f"Erro na consulta IRR: {message}")
+    return result.get("data") or {}
+
+
+def parse_irr_as_sets(value: str | None) -> list[str]:
+    """'RADB::AS-FOO AS-BAR' -> ['AS-FOO', 'AS-BAR'] (fonte removida, so nomes validos)."""
+    sets: list[str] = []
+    for token in re.split(r"[\s,]+", value or ""):
+        name = token.split("::")[-1].strip().upper()
+        if name and _AS_SET_NAME.fullmatch(name) and not re.fullmatch(r"AS\d+", name) and name not in sets:
+            sets.append(name)
+    return sets
+
+
+def irr_prefixes(field_name: str, argument: str, timeout: float) -> tuple[list[str], list[str]]:
+    query = (
+        "{ v4: %s(%s, ipVersion: 4) { prefixes } v6: %s(%s, ipVersion: 6) { prefixes } }"
+        % (field_name, argument, field_name, argument)
+    )
+    data = irr_graphql(query, timeout)
+    v4 = sorted({p for item in data.get("v4") or [] for p in item.get("prefixes") or []})
+    v6 = sorted({p for item in data.get("v6") or [] for p in item.get("prefixes") or []})
+    return v4, v6
+
+
+def collect_session_data(asn: str, timeout: float, as_set: str | None = None,
+                         max_members: int = DEFAULT_MAX_SET_MEMBERS, with_prefixes: bool = True) -> dict[str, Any]:
+    """Busca no PeeringDB e no IRR tudo o que a configuracao da sessao precisa."""
+    peer = normalize_asn(asn)
+    number = int(peer[2:])
+    warnings: list[str] = []
+    pdb: dict[str, Any] | None = None
+    try:
+        pdb = peeringdb_net(peer, timeout)
+    except ToolError as exc:
+        warnings.append(f"PeeringDB indisponivel: {exc}")
+    if pdb is None and not any(w.startswith("PeeringDB") for w in warnings):
+        warnings.append(f"{peer} nao tem cadastro no PeeringDB")
+
+    if as_set:
+        sets = parse_irr_as_sets(as_set)
+        if not sets:
+            raise ToolError(f"AS-SET invalido: {as_set}")
+    else:
+        sets = parse_irr_as_sets((pdb or {}).get("irr_as_set"))
+
+    result: dict[str, Any] = {
+        "asn": peer,
+        "name": (pdb or {}).get("name") or "",
+        "as_sets": sets,
+        "source": "",
+        "members": [],
+        "prefixes_v4": [],
+        "prefixes_v6": [],
+        "too_large": False,
+        "peeringdb": {
+            key: (pdb or {}).get(key)
+            for key in ("info_prefixes4", "info_prefixes6", "info_type", "policy_general", "irr_as_set", "website")
+        },
+        "warnings": warnings,
+    }
+    if not with_prefixes:
+        result["source"] = "nenhuma (sessao sem filtro por IRR)"
+        return result
+
+    members: list[str] = []
+    if sets:
+        data = irr_graphql(
+            "{ recursiveSetMembers(setNames: %s) { rpslPk members } }" % json.dumps(sets), timeout
+        )
+        found = data.get("recursiveSetMembers") or []
+        found_names = {str(item.get("rpslPk", "")).upper() for item in found}
+        for name in sets:
+            if name not in found_names:
+                warnings.append(f"AS-SET {name} nao encontrado no IRR")
+        members = sorted(
+            {m.upper() for item in found for m in item.get("members") or [] if re.fullmatch(r"AS\d+", str(m), re.I)},
+            key=lambda value: int(value[2:]),
+        )
+        if not members:
+            warnings.append("AS-SET vazio ou inexistente: usando apenas as rotas registradas para o proprio ASN")
+            sets = []
+
+    if sets:
+        result["source"] = "AS-SET " + ", ".join(sets)
+        result["members"] = members
+        if peer not in members:
+            warnings.append(f"{peer} nao esta dentro do proprio AS-SET: confira com o cliente")
+        if len(members) > max_members:
+            result["too_large"] = True
+            warnings.append(
+                f"AS-SET com {len(members)} ASNs (limite {max_members}): tamanho de operadora. Prefix-list "
+                "estatica nao e recomendada; trate como upstream/peer com RPKI e max-prefix ou aumente o limite."
+            )
+            return result
+        v4, v6 = irr_prefixes("asSetPrefixes", "setNames: " + json.dumps(sets), timeout)
+    else:
+        result["source"] = f"route objects de {peer}"
+        result["members"] = [peer]
+        v4, v6 = irr_prefixes("asnPrefixes", f"asns: [{number}]", timeout)
+
+    result["prefixes_v4"], result["prefixes_v6"] = v4, v6
+    if not v4 and not v6:
+        warnings.append("Nenhum route/route6 encontrado no IRR: o cliente precisa registrar os prefixos antes")
+    return result
+
+
+def suggested_max_prefix(data: dict[str, Any]) -> dict[str, dict[str, int]]:
+    pdb = data.get("peeringdb") or {}
+    out: dict[str, dict[str, int]] = {}
+    for session in bgpgen.SESSION_TYPES:
+        out[session] = {
+            f"ipv{v}": bgpgen.suggest_max_prefix(
+                session, v, len(data.get(f"prefixes_v{v}") or []), pdb.get(f"info_prefixes{v}")
+            )
+            for v in (4, 6)
+        }
+    return out
 
 
 def peeringdb_ix_lans(net_id: int, timeout: float) -> list[dict[str, Any]]:
@@ -1160,6 +1328,276 @@ def cmd_prometheus(args: argparse.Namespace) -> int:
     return 0
 
 
+def split_prefix_args(values: list[str] | None) -> tuple[list[str], list[str]]:
+    """'--own-prefix a,b --own-prefix c' -> (ipv4, ipv6)."""
+    v4: list[str] = []
+    v6: list[str] = []
+    for value in values or []:
+        for item in re.split(r"[\s,]+", value):
+            if not item:
+                continue
+            try:
+                network = ipaddress.ip_network(item, strict=False)
+            except ValueError as exc:
+                raise ToolError(f"Prefixo invalido: {item}") from exc
+            (v4 if network.version == 4 else v6).append(str(network))
+    return v4, v6
+
+
+def build_spec(payload: dict[str, Any], data: dict[str, Any] | None,
+               profile: "perfil.Profile | None" = None) -> bgpgen.SessionSpec:
+    """Monta o SessionSpec a partir do formulario (web) ou dos argumentos (CLI)."""
+    own_v4, own_v6 = split_prefix_args([str(payload.get("own_prefixes") or "")])
+    session = str(payload.get("session_type") or "customer")
+    data = data or {}
+
+    def number(key: str) -> int | None:
+        value = payload.get(key)
+        if value in (None, ""):
+            return None
+        try:
+            parsed = int(value)
+        except (TypeError, ValueError) as exc:
+            raise bgpgen.SpecError(f"{key} deve ser um numero") from exc
+        if parsed <= 0:
+            raise bgpgen.SpecError(f"{key} deve ser maior que zero")
+        return parsed
+
+    return bgpgen.SessionSpec(
+        vendor=str(payload.get("vendor") or ""),
+        session_type=session,
+        local_asn=payload.get("local_asn") or "",  # validado em build_plan
+        peer_asn=payload.get("peer_asn") or data.get("asn") or "",
+        peer_name=str(payload.get("peer_name") or data.get("name") or ""),
+        neighbor_v4=payload.get("neighbor_v4") or None,
+        neighbor_v6=payload.get("neighbor_v6") or None,
+        md5=payload.get("md5") or None,
+        prefixes_v4=list(data.get("prefixes_v4") or []),
+        prefixes_v6=list(data.get("prefixes_v6") or []),
+        own_prefixes_v4=own_v4,
+        own_prefixes_v6=own_v6,
+        max_prefix_v4=number("max_prefix_v4"),
+        max_prefix_v6=number("max_prefix_v6"),
+        export_mode=str(payload.get("export_mode") or "full"),
+        accept_default=bool(payload.get("accept_default")),
+        rpki=payload.get("rpki", True) not in (False, "false", "0", 0),
+        as_set=", ".join(data.get("as_sets") or []) or None,
+        name_prefix=str(payload.get("name_prefix", bgpgen.DEFAULT_OBJECT_PREFIX) or ""),
+        include_shared=payload.get("include_shared", True) not in (False, "false", "0", 0),
+        short_name=str(payload.get("short_name") or ""),
+        role_policies=str(payload.get("role_policies") or "auto"),
+        profile=profile if str(payload.get("vendor") or "") == "junos" else None,
+        community_id=number("community_id"),
+    )
+
+
+def needs_irr(session_type: str) -> bool:
+    return session_type in {"customer", "peer"}
+
+
+def cmd_gen_config(args: argparse.Namespace) -> int:
+    use_color = args.color
+    data = collect_session_data(
+        args.asn, args.timeout, as_set=args.as_set, max_members=args.max_members,
+        with_prefixes=needs_irr(args.type),
+    )
+    if data["too_large"] and needs_irr(args.type):
+        for warning in data["warnings"]:
+            print(color(f"Aviso: {warning}", YELLOW, use_color), file=sys.stderr)
+        raise ToolError("AS-SET grande demais para gerar prefix-list; use --max-members para forcar")
+    payload = {
+        "vendor": args.vendor,
+        "session_type": args.type,
+        "local_asn": args.local_asn,
+        "peer_asn": data["asn"],
+        "peer_name": args.peer_name,
+        "neighbor_v4": args.neighbor_v4,
+        "neighbor_v6": args.neighbor_v6,
+        "md5": args.md5,
+        "own_prefixes": ",".join(args.own_prefix or []),
+        "max_prefix_v4": args.max_prefix_v4 or suggested_max_prefix(data)[args.type]["ipv4"],
+        "max_prefix_v6": args.max_prefix_v6 or suggested_max_prefix(data)[args.type]["ipv6"],
+        "export_mode": args.export,
+        "accept_default": args.accept_default,
+        "rpki": not args.no_rpki,
+        "name_prefix": args.name_prefix,
+        "include_shared": not args.no_shared,
+        "short_name": args.short_name,
+        "role_policies": args.role_policies,
+        "community_id": args.community_id,
+    }
+    try:
+        profile = perfil.Profile.load(args.profile) if args.profile else None
+        if profile and args.vendor != "junos":
+            print(color("Aviso: perfil ignorado (so vale para Junos)", YELLOW, use_color), file=sys.stderr)
+        result = bgpgen.generate(build_spec(payload, data, profile))
+    except bgpgen.SpecError as exc:
+        raise ToolError(str(exc)) from exc
+
+    if args.json:
+        print_json({"lookup": {k: v for k, v in data.items() if k != "warnings"}, **result,
+                    "warnings": data["warnings"] + result["warnings"]})
+        return 0
+    if args.output:
+        with open(args.output, "w", encoding="utf-8") as file:
+            file.write(result["config"])
+    else:
+        sys.stdout.write(result["config"])
+    err = sys.stderr
+    print(color(f"\n{data['asn']} {data['name']} - fonte: {data['source']}", BOLD, use_color), file=err)
+    if needs_irr(args.type):
+        print(
+            f"IRR: {len(data['members'])} ASN(s), {len(data['prefixes_v4'])} prefixo(s) IPv4, "
+            f"{len(data['prefixes_v6'])} IPv6", file=err,
+        )
+    for warning in data["warnings"] + result["warnings"]:
+        print(color(f"Aviso: {warning}", YELLOW, use_color), file=err)
+    print(color("Antes de aplicar, garanta:", BOLD, use_color), file=err)
+    for item in result["checklist"]:
+        print(f"  - {item}", file=err)
+    print(color("Como aplicar com rollback:", BOLD, use_color), file=err)
+    for number, step in enumerate(result["apply_steps"], start=1):
+        print(f"  {number}. {step}", file=err)
+    if args.output:
+        print(color(f"Configuracao salva em {args.output}", GREEN, use_color), file=err)
+    return 0
+
+
+class WebHandler(BaseHTTPRequestHandler):
+    """Interface web: formulario + API JSON. Sem estado entre requisicoes."""
+
+    server_version = "asn-toolkit"
+    timeout_seconds = 12.0
+    max_members = DEFAULT_MAX_SET_MEMBERS
+    profile: "perfil.Profile | None" = None
+    MAX_BODY = 8 * 1024 * 1024
+
+    def log_message(self, fmt: str, *values: Any) -> None:
+        sys.stderr.write("%s %s\n" % (self.address_string(), fmt % values))
+
+    def send_body(self, status: int, body: bytes, content_type: str) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'",
+        )
+        self.end_headers()
+        self.wfile.write(body)
+
+    def send_json(self, status: int, data: Any) -> None:
+        self.send_body(status, json.dumps(data).encode(), "application/json; charset=utf-8")
+
+    def do_GET(self) -> None:  # noqa: N802
+        path = urllib.parse.urlsplit(self.path).path
+        if path in ("/", "/index.html"):
+            self.send_body(200, webui.PAGE.encode(), "text/html; charset=utf-8")
+        elif path == "/api/meta":
+            self.send_json(200, {
+                "vendors": bgpgen.VENDORS,
+                "session_types": bgpgen.SESSION_TYPES,
+                "export_modes": bgpgen.EXPORT_MODES,
+                "profile": profile_summary(self.profile),
+            })
+        else:
+            self.send_json(404, {"error": "nao encontrado"})
+
+    def read_payload(self) -> dict[str, Any]:
+        length = int(self.headers.get("Content-Length") or 0)
+        if length <= 0 or length > self.MAX_BODY:
+            raise ToolError("Requisicao vazia ou grande demais")
+        if "application/json" not in (self.headers.get("Content-Type") or ""):
+            raise ToolError("Envie JSON")
+        payload = json.loads(self.rfile.read(length))
+        if not isinstance(payload, dict):
+            raise ToolError("JSON deve ser um objeto")
+        return payload
+
+    def do_POST(self) -> None:  # noqa: N802
+        path = urllib.parse.urlsplit(self.path).path
+        try:
+            payload = self.read_payload()
+            if path == "/api/lookup":
+                self.send_json(200, api_lookup(payload, self.timeout_seconds, self.max_members))
+            elif path == "/api/generate":
+                self.send_json(200, api_generate(payload, self.profile if payload.get("use_profile") else None))
+            else:
+                self.send_json(404, {"error": "nao encontrado"})
+        except (ToolError, bgpgen.SpecError, json.JSONDecodeError, ValueError) as exc:
+            self.send_json(400, {"error": str(exc)})
+
+
+def api_lookup(payload: dict[str, Any], timeout: float, max_members: int) -> dict[str, Any]:
+    asn = str(payload.get("asn") or "").strip()
+    if not re.fullmatch(r"(?:AS)?\d{1,10}", asn, re.I):
+        raise ToolError("Informe um ASN, ex: AS64500")
+    session = str(payload.get("session_type") or "customer")
+    data = collect_session_data(
+        asn, timeout, as_set=(str(payload.get("as_set") or "").strip() or None),
+        max_members=max_members, with_prefixes=needs_irr(session),
+    )
+    data["suggested_max_prefix"] = suggested_max_prefix(data)
+    return data
+
+
+def profile_summary(profile: "perfil.Profile | None") -> dict[str, Any] | None:
+    if profile is None:
+        return None
+    return {"name": profile.name, "local_asn": profile.local_asn, "upstreams": sorted(profile.upstreams),
+            "customer_id": profile.customer_id, "customer_base": profile.customer_base,
+            "customers": sorted(set(profile.customers) | {n for names in profile.upstream_import_customers.values()
+                                                         for n in names})}
+
+
+def api_generate(payload: dict[str, Any], profile: "perfil.Profile | None" = None) -> dict[str, Any]:
+    lookup = payload.get("lookup") or {}
+    if not isinstance(lookup, dict):
+        raise ToolError("lookup invalido")
+    session = str(payload.get("session_type") or "customer")
+    if needs_irr(session) and lookup.get("too_large"):
+        raise ToolError("AS-SET grande demais para gerar prefix-list estatica")
+    data = {
+        "asn": lookup.get("asn"),
+        "name": lookup.get("name"),
+        "as_sets": [str(x) for x in lookup.get("as_sets") or []][:20],
+        "prefixes_v4": [str(x) for x in lookup.get("prefixes_v4") or []] if needs_irr(session) else [],
+        "prefixes_v6": [str(x) for x in lookup.get("prefixes_v6") or []] if needs_irr(session) else [],
+    }
+    return bgpgen.generate(build_spec(payload, data, profile))
+
+
+def cmd_serve(args: argparse.Namespace) -> int:
+    WebHandler.timeout_seconds = args.timeout
+    WebHandler.max_members = args.max_members
+    if args.profile:
+        try:
+            WebHandler.profile = perfil.Profile.load(args.profile)
+        except bgpgen.SpecError as exc:
+            raise ToolError(str(exc)) from exc
+        print(f"Perfil do roteador: {WebHandler.profile.name} ({args.profile})", file=sys.stderr)
+    try:
+        server = ThreadingHTTPServer((args.host, args.port), WebHandler)
+    except OSError as exc:
+        raise ToolError(f"Nao foi possivel abrir {args.host}:{args.port}: {exc}") from exc
+    shown = "localhost" if args.host in ("127.0.0.1", "0.0.0.0", "::") else args.host
+    print(f"ASN Toolkit web em http://{shown}:{args.port}  (Ctrl+C para parar)", file=sys.stderr)
+    if args.host not in ("127.0.0.1", "::1", "localhost"):
+        print(
+            color("Aviso: sem autenticacao. Exponha so em rede confiavel ou atras de um proxy com login.",
+                  YELLOW, args.color),
+            file=sys.stderr,
+        )
+    try:
+        server.serve_forever()
+    finally:
+        server.server_close()
+    return 0
+
+
 def escape_prom_label(value: str) -> str:
     return value.replace("\\", "\\\\").replace("\n", "\\n").replace('"', '\\"')
 
@@ -1255,6 +1693,65 @@ def build_parser() -> argparse.ArgumentParser:
     prometheus = sub.add_parser("prometheus", parents=[common], help="exporta metricas Prometheus a partir de um snapshot")
     prometheus.add_argument("--snapshot", default=".asn-toolkit-last.json", help="arquivo de snapshot")
     prometheus.set_defaults(func=cmd_prometheus)
+
+    gen = sub.add_parser(
+        "gen-config", parents=[common],
+        help="gera a configuracao BGP de uma sessao a partir do IRR (Huawei, Junos, IOS-XR, RouterOS)",
+    )
+    gen.add_argument("asn", help="ASN do vizinho, ex: AS64500")
+    gen.add_argument("--vendor", required=True, choices=list(bgpgen.VENDORS), help="fabricante do seu roteador")
+    gen.add_argument("--type", default="customer", choices=list(bgpgen.SESSION_TYPES),
+                     help="customer, peer, upstream ou ixrs (padrao: customer)")
+    gen.add_argument("--local-asn", default=os.environ.get("ASN_TOOLKIT_LOCAL_ASN"),
+                     help="seu ASN (ou variavel ASN_TOOLKIT_LOCAL_ASN; com --profile vem do perfil)")
+    gen.add_argument("--profile", default=os.environ.get("ASN_TOOLKIT_PROFILE"),
+                     help="perfil JSON do roteador (Junos): encaixa no padrao da caixa (env ASN_TOOLKIT_PROFILE)")
+    gen.add_argument("--community-id", type=int,
+                     help="com perfil: numero N da community do vizinho (LOCAL:base:N); cliente: a VLAN, "
+                          "se o perfil usar customer_id=vlan; upstream: padrao o proximo livre")
+    gen.add_argument("--neighbor-v4", help="IP IPv4 do vizinho")
+    gen.add_argument("--neighbor-v6", help="IP IPv6 do vizinho")
+    gen.add_argument("--md5", help="senha MD5 da sessao")
+    gen.add_argument("--as-set", help="AS-SET a usar (padrao: o do PeeringDB)")
+    gen.add_argument("--own-prefix", action="append",
+                     default=[os.environ["ASN_TOOLKIT_OWN_PREFIXES"]] if os.environ.get("ASN_TOOLKIT_OWN_PREFIXES") else None,
+                     help="seus blocos, separados por virgula; pode repetir (ou ASN_TOOLKIT_OWN_PREFIXES)")
+    gen.add_argument("--export", default="full", choices=list(bgpgen.EXPORT_MODES),
+                     help="o que anunciar para cliente: full, default ou partial (padrao: full)")
+    gen.add_argument("--max-prefix-v4", type=int, help="limite de prefixos IPv4 (padrao: sugerido)")
+    gen.add_argument("--max-prefix-v6", type=int, help="limite de prefixos IPv6 (padrao: sugerido)")
+    gen.add_argument("--accept-default", action="store_true", help="upstream: aceitar rota default")
+    gen.add_argument("--no-rpki", action="store_true", help="nao descartar rotas RPKI invalidas")
+    gen.add_argument(
+        "--name-prefix", default=os.environ.get("ASN_TOOLKIT_NAME_PREFIX", bgpgen.DEFAULT_OBJECT_PREFIX),
+        help="prefixo opcional em todos os nomes, ex.: LAB (env ASN_TOOLKIT_NAME_PREFIX)",
+    )
+    gen.add_argument(
+        "--short-name", default="",
+        help="nome curto do vizinho nos objetos: BGP-<NOME>-v4, EXPORT-<NOME>-V4 (padrao AS<numero>)",
+    )
+    gen.add_argument(
+        "--role-policies", choices=list(bgpgen.ROLE_POLICY_MODES), default="auto",
+        help="Junos: criar ou usar as BGPVx-<TIPO>-IMPORT/FINAL existentes (auto: upstream usa as existentes)",
+    )
+    gen.add_argument(
+        "--no-shared", action="store_true",
+        help="omitir os objetos compartilhados (bogons, seus blocos...) ja aplicados no roteador",
+    )
+    gen.add_argument("--peer-name", help="descricao do vizinho (padrao: nome no PeeringDB)")
+    gen.add_argument("--max-members", type=int, default=DEFAULT_MAX_SET_MEMBERS,
+                     help=f"maximo de ASNs no AS-SET para gerar prefix-list (padrao: {DEFAULT_MAX_SET_MEMBERS})")
+    gen.add_argument("--output", "-o", help="salva a configuracao no arquivo")
+    gen.set_defaults(func=cmd_gen_config)
+
+    serve = sub.add_parser("serve", parents=[common], help="abre a interface web do gerador de configuracao")
+    serve.add_argument("--host", default="127.0.0.1", help="endereco de escuta (padrao: 127.0.0.1)")
+    serve.add_argument("--port", type=int, default=8080, help="porta (padrao: 8080)")
+    serve.add_argument("--profile", default=os.environ.get("ASN_TOOLKIT_PROFILE"),
+                       help="perfil JSON do roteador (Junos) (env ASN_TOOLKIT_PROFILE)")
+    serve.add_argument("--max-members", type=int, default=DEFAULT_MAX_SET_MEMBERS,
+                       help=f"maximo de ASNs no AS-SET (padrao: {DEFAULT_MAX_SET_MEMBERS})")
+    serve.set_defaults(func=cmd_serve)
 
     return parser
 
