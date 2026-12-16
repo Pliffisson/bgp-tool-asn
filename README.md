@@ -29,6 +29,7 @@ Diferente de outras ferramentas, o **ASN Toolkit** foi desenhado com a filosofia
   - [Análise de Prefixo](#análise-de-prefixo)
   - [Consulta de ASN](#consulta-de-asn)
   - [Auditoria em Lote (Check-Meus-Blocos)](#auditoria-em-lote-check-meus-blocos)
+  - [Gerador de Configuração de Sessão BGP](#gerador-de-configuração-de-sessão-bgp)
 - [Configuração](#-configuração)
 - [Integração com Monitoramento](#-integração-com-monitoramento)
 - [Diagnóstico e Saúde](#-diagnóstico-e-saúde)
@@ -113,6 +114,26 @@ python3 src/asn_toolkit/__init__.py check-meus-blocos --config meus-blocos.json 
 - [x] Status RPKI (Válido/Inválido/NotFound).
 - [x] Presença de objetos IRR (route/route6) e origem no RADb/TC.
 - [x] Upstreams vistos vs. Upstreams esperados.
+
+---
+
+### Gerador de Configuração de Sessão BGP
+Informe o ASN do vizinho; o toolkit busca AS-SET e prefixos no IRR (IRRd GraphQL via HTTPS) e gera a configuração da sessão com boas práticas (RFC 7454, RFC 8212, MANRS) para **Huawei VRP, Juniper Junos, Cisco IOS-XR e MikroTik RouterOS v7**, nos tipos cliente de trânsito, peering bilateral, upstream e IX/route server.
+
+```bash
+# interface web (somente localhost por padrão)
+python3 src/asn_toolkit/__init__.py serve
+# linha de comando
+python3 src/asn_toolkit/__init__.py gen-config AS64511 --vendor junos --type customer \
+  --local-asn 64496 --neighbor-v4 198.51.100.1 --short-name CLIENTE1 --own-prefix 203.0.113.0/24
+```
+
+- **Nada é aplicado no roteador**: o toolkit só gera texto. Revise e teste em laboratório.
+- Uma sessão por família (`BGP-<NOME>-v4`), `IMPORT-`/`EXPORT-<NOME>-V4`; no Junos, import em cadeia `BGPV4-<TIPO>-IMPORT` → `BGPV4-TAG-<NOME>` → `BGPV4-<TIPO>-FINAL` (upstream usa as políticas que já existem).
+- A configuração vem em duas partes: objetos compartilhados (uma vez por roteador) e a sessão. O cabeçalho traz o comando para conferir se os nomes já existem e o passo a passo com rollback de cada fabricante (`commit trial`, `commit confirmed`, Safe Mode do RouterOS em blocos de até 80 comandos).
+- `--name-prefix LAB` coloca um prefixo em todos os nomes para testes.
+
+**Perfil do roteador (Junos):** `--profile` (ou `ASN_TOOLKIT_PROFILE`) aponta para um JSON com os nomes de listas, communities e políticas que a caixa já usa. Com ele, upstreams e clientes novos encaixam no padrão existente (communities por operadora e por cliente, community genérica de clientes, terms inseridos antes do term final dos EXPORTs). Veja `examples/perfil-exemplo.json` e mantenha o seu perfil **fora do repositório**.
 
 ---
 

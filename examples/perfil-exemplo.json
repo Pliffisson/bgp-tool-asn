@@ -1,0 +1,31 @@
+{
+  "_comentario": "Perfil do roteador (Junos) para gen-config/serve --profile. Copie para fora do repositorio (ex.: ~/.config/asn-toolkit/perfil.json) e troque pelos nomes e valores da sua caixa. {v} vira 4 ou 6.",
+  "name": "borda-exemplo",
+  "local_asn": 64496,
+  "own_prefix_list": "PL-V{v}-MEUS",
+  "own_term": "MEUS",
+  "bogons_list": "PL-V{v}-BOGONS",
+  "as_bogons_group": "AS-BOGONS",
+  "as_path_long": "AS-PATH-LONGO",
+  "extra_reject_lists": ["PL-V{v}-CDN-LOCAL"],
+  "upstream_import": "BGPV{v}-UPSTREAM-IMPORT",
+  "upstream_final": "BGPV{v}-UPSTREAM-FINAL",
+  "upstream_import_customer_before": "BOGONS",
+  "upstream_import_customers": ["CLIENTEA"],
+  "export_final_term": "BLOQUEIA-TUDO",
+  "customer_import": "BGPV{v}-CLIENTE-IMPORT",
+  "customer_final": "BGPV{v}-CLIENTE-FINAL",
+  "customer_default_export": "BGPV{v}-CLIENTE-DEFAULT-OUT",
+  "communities": {
+    "internal": "CM-INTERNAS",
+    "customers": "CM-CLIENTES",
+    "customers_id": 0,
+    "upstream_prefix": "CM-UP-",
+    "customer_prefix": "CM-",
+    "upstream_base": 1000,
+    "customer_base": 2000
+  },
+  "upstreams": {"OPERADORA1": 1, "OPERADORA2": 2},
+  "customers": {"CLIENTEA": {"community": "CM-CLIENTEA", "id": 10}},
+  "lengths": {"4": [8, 24], "6": [16, 48]}
+}
