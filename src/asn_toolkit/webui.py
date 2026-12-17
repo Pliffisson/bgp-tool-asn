@@ -1464,7 +1464,7 @@ PAGE = r"""<!DOCTYPE html>
       dash = data;
       if (changed) { asnPanel = "prefixes"; dFam = "all"; $("ai-filter").value = ""; dHover = -1; }
       renderDash();
-      loadDashDetail(data);
+      loadDashDetail(data, refresh);
       if (!doctorStarted) { doctorStarted = true; testSources(); }
     } catch (e) {
       if (token !== dToken) return;
@@ -1476,17 +1476,23 @@ PAGE = r"""<!DOCTYPE html>
   }
 
   // Visibilidade por prefixo e nomes dos vizinhos: a parte lenta do RIPEstat, chega depois.
-  async function loadDashDetail(d) {
+  async function loadDashDetail(d, refresh) {
     const info = d.info;
     info.detail_state = "loading";
     try {
-      const x = await api("/api/asn/detail", { asn: info.asn,
+      const x = await api("/api/asn/detail", { asn: info.asn, refresh: !!refresh,
         prefixes: info.prefix_rows.slice(0, info.detail_limit).map((r) => r.prefix),
         asns: info.neighbours.slice(0, 60).map((n) => n.asn) });
       if (dash !== d) return;
       for (const r of info.prefix_rows) if (r.prefix in x.visibility) r.visibility = x.visibility[r.prefix];
       for (const n of info.neighbours) n.name = x.names[n.asn] || "";
       info.detail_state = "done";
+      const lost = (x.failed || {}).names || 0;
+      if (lost) {  // sem aviso, o ASN no lugar do nome parece AS sem nome
+        info.warnings = (info.warnings || []).concat(["Nome de " + lost + (lost === 1 ? " vizinho indisponível" : " vizinhos indisponíveis")
+          + " (RIPEstat não respondeu); aparece o ASN. Use Buscar de novo em instantes."]);
+        setList($("d-warn"), info.warnings.concat(d.failed || []));
+      }
     } catch (e) {
       if (dash !== d) return;
       info.detail_state = "error";

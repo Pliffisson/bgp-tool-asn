@@ -2121,17 +2121,26 @@ def api_asn_detail(payload: dict[str, Any], timeout: float) -> dict[str, Any]:
         except (ToolError, OSError, ValueError):
             return None
 
+    def holder(a: str) -> str | None:
+        """Nome do AS; None = o RIPEstat falhou duas vezes (diferente de AS sem nome, que e "")."""
+        for _ in range(2):  # o RIPEstat recusa ou segura consultas quando recebe muitas de uma vez
+            name = quiet(lambda: get_as_holder(a, per_call))
+            if name is not None:
+                return name
+        return None
+
     with ThreadPoolExecutor(max_workers=4) as pool:
         # Nomes primeiro: sao poucos e aparecem logo na tela de vizinhos.
-        f_names = {a: pool.submit(quiet, lambda a=a: get_as_holder(a, per_call)) for a in asns}
+        f_names = {a: pool.submit(holder, a) for a in asns}
         f_vis = {p: pool.submit(quiet, lambda p=p: get_prefix_visibility(p, per_call)) for p in prefixes}
-        names = {a: f.result() or "" for a, f in f_names.items()}
+        found = {a: f.result() for a, f in f_names.items()}
         visibility = {p: f.result() for p, f in f_vis.items()}
     return {
         "asn": asn,
         "visibility": visibility,
-        "names": names,
-        "failed": {"visibility": sum(1 for v in visibility.values() if v is None)},
+        "names": {a: name or "" for a, name in found.items()},
+        "failed": {"visibility": sum(1 for v in visibility.values() if v is None),
+                   "names": sum(1 for name in found.values() if name is None)},
     }
 
 
@@ -2254,14 +2263,18 @@ _detail_cache: dict[str, tuple[float, dict[str, Any]]] = {}
 
 
 def cached_asn_detail(payload: dict[str, Any], timeout: float) -> dict[str, Any]:
-    """api_asn_detail com o mesmo cache da Visao geral: 40-60 s de RIPEstat por consulta."""
+    """api_asn_detail com o mesmo cache da Visao geral: 40-60 s de RIPEstat por consulta.
+
+    payload["refresh"] (botao Buscar de novo) ignora o que esta guardado.
+    """
     key = json.dumps([str(payload.get("asn") or "").upper(), payload.get("prefixes"), payload.get("asns")],
                      sort_keys=True)
     hit = _detail_cache.get(key)
-    if hit and time.monotonic() - hit[0] < DASHBOARD_TTL:
+    if hit and not payload.get("refresh") and time.monotonic() - hit[0] < DASHBOARD_TTL:
         return hit[1]
     data = api_asn_detail(payload, timeout)
-    if not any(data.get("failed", {}).values()):  # resultado parcial nao fica guardado
+    # Resultado parcial (visibilidade ou nome que o RIPEstat nao entregou) nao fica guardado.
+    if not any(data.get("failed", {}).values()):
         if len(_detail_cache) > 64:
             _detail_cache.clear()
         _detail_cache[key] = (time.monotonic(), data)

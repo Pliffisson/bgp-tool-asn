@@ -322,12 +322,31 @@ class AsPageTest(unittest.TestCase):
                                        "asns": ["AS64510", "x"]}, 5)
         self.assertEqual(data["visibility"], {"203.0.113.0/24": 95.0})
         self.assertEqual(data["names"], {"AS64510": "AS64510 - EXEMPLO"})
-        self.assertEqual(data["failed"], {"visibility": 0})
+        self.assertEqual(data["failed"], {"visibility": 0, "names": 0})
 
     def test_detail_failure_is_counted(self):
         data = toolkit.api_asn_detail({"asn": "AS64500", "prefixes": ["203.0.113.0/24"], "asns": []}, 5)
         self.assertEqual(data["visibility"], {"203.0.113.0/24": None})
-        self.assertEqual(data["failed"], {"visibility": 1})
+        self.assertEqual(data["failed"], {"visibility": 1, "names": 0})
+
+    def test_detail_name_is_retried_and_failure_counted(self):
+        calls = []
+
+        def flaky(asn, timeout):
+            calls.append(asn)
+            if asn == "AS64510" and calls.count(asn) == 1:
+                raise toolkit.ToolError("HTTP 429")  # falha uma vez, a segunda tentativa acerta
+            if asn == "AS64511":
+                raise toolkit.ToolError("Timeout")   # falha sempre
+            return "AS64512 - SEM PROBLEMA" if asn == "AS64512" else "AS64510 - EXEMPLO"
+
+        with mock.patch.object(toolkit, "get_as_holder", side_effect=flaky):
+            data = toolkit.api_asn_detail({"asn": "AS64500", "prefixes": [],
+                                           "asns": ["AS64510", "AS64511", "AS64512"]}, 5)
+        self.assertEqual(data["names"], {"AS64510": "AS64510 - EXEMPLO", "AS64511": "",
+                                         "AS64512": "AS64512 - SEM PROBLEMA"})
+        self.assertEqual(data["failed"], {"visibility": 0, "names": 1})
+        self.assertEqual(calls.count("AS64511"), 2)
 
     def test_rpki_validation_rules(self):
         roas = {"p0": [{"asn": 64500, "rpkiMaxLength": 22, "prefixLength": 22}],   # /24 alem do maxLength

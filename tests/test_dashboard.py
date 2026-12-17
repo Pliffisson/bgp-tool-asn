@@ -100,6 +100,19 @@ class DashboardTest(unittest.TestCase):
             self.assertIs(toolkit.cached_asn_detail(payload, 5), full)  # agora do cache
         self.assertEqual(call.call_count, 2)
 
+    def test_detail_cache_skips_missing_names_and_honours_refresh(self):
+        toolkit._detail_cache.clear()
+        self.addCleanup(toolkit._detail_cache.clear)
+        payload = {"asn": "AS64500", "prefixes": [], "asns": ["AS64510"]}
+        no_name = {"visibility": {}, "names": {"AS64510": ""}, "failed": {"visibility": 0, "names": 1}}
+        full = {"visibility": {}, "names": {"AS64510": "AS64510 - EXEMPLO"}, "failed": {"visibility": 0, "names": 0}}
+        with mock.patch.object(toolkit, "api_asn_detail", side_effect=[no_name, full, full]) as call:
+            self.assertIs(toolkit.cached_asn_detail(payload, 5), no_name)  # nao guardado
+            self.assertIs(toolkit.cached_asn_detail(payload, 5), full)
+            self.assertIs(toolkit.cached_asn_detail(payload, 5), full)     # do cache
+            self.assertIs(toolkit.cached_asn_detail(dict(payload, refresh=True), 5), full)  # busca de novo
+        self.assertEqual(call.call_count, 3)
+
 
 class DashboardRouteTest(unittest.TestCase):
     def start(self, profile=None):
