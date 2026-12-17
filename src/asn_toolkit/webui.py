@@ -211,9 +211,10 @@ PAGE = r"""<!DOCTYPE html>
   .type-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .vendor-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .vendor-card { align-items: center; }
-  .vendor-card .logo { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 8px;
+  .vendor-card .logo { flex: none; display: grid; place-items: center; width: 64px; height: 40px; border-radius: 8px;
                        background: var(--card2); }
-  .vendor-card .logo svg { width: 24px; height: 24px; }
+  .vendor-card .logo svg { width: 26px; height: 26px; }
+  .vendor-card .logo.wide svg { width: 54px; height: auto; }
   .vendor-card:has(input:checked) .logo { background: var(--panel); box-shadow: 0 0 0 1px var(--accent); }
   .type-card { position: relative; display: flex; gap: 10px; align-items: flex-start; margin: 0; padding: 11px 12px;
                border: 1px solid var(--line); border-radius: 10px; cursor: pointer; font-weight: 400;
@@ -914,13 +915,16 @@ PAGE = r"""<!DOCTYPE html>
   }
   // Logos: um path SVG fixo por fabricante (logos_fabricantes.py), nunca dado externo.
   const VENDOR_LOGOS = __VENDOR_LOGOS__;
-  const VENDOR_INFO = {  // [marca, sistema, cor da marca]; MikroTik usa a cor do texto para aparecer no tema escuro
-    huawei: ["Huawei", "VRP", "#ff0000"], junos: ["Juniper", "Junos", "#84b135"],
-    iosxr: ["Cisco", "IOS-XR", "#1ba0d7"], routeros: ["MikroTik", "RouterOS v7", "var(--ink)"],
+  // [marca, sistema, cor da marca, viewBox]; MikroTik usa a cor do texto para aparecer no tema escuro.
+  // Juniper e Cisco sao logotipos escritos numa faixa fina do quadrado 24x24: o viewBox recorta so a
+  // faixa desenhada (Juniper y 8,7-15,3; Cisco y 6,2-18,4) para o logo crescer na caixa larga.
+  const VENDOR_INFO = {
+    huawei: ["Huawei", "VRP", "#ff0000"], junos: ["Juniper", "Junos", "#84b135", "0 8.3 24 7.4"],
+    iosxr: ["Cisco", "IOS-XR", "#1ba0d7", "0 5.8 24 12.9"], routeros: ["MikroTik", "RouterOS v7", "var(--ink)"],
   };
   function renderVendors() {  // mesmo esquema dos tipos: o select escondido guarda o valor
     $("vendor-grid").replaceChildren(...Object.entries(meta.vendors).map(([key, fallback]) => {
-      const [brand, os, color] = VENDOR_INFO[key] || [fallback, "", "var(--ink)"];
+      const [brand, os, color, box] = VENDOR_INFO[key] || [fallback, "", "var(--ink)"];
       const card = document.createElement("label");
       card.className = "type-card vendor-card";
       const input = document.createElement("input");
@@ -930,10 +934,10 @@ PAGE = r"""<!DOCTYPE html>
         $("vendor").value = key;
         $("vendor").dispatchEvent(new Event("change"));
       });
-      const logo = document.createElement("span"); logo.className = "logo";
+      const logo = document.createElement("span"); logo.className = box ? "logo wide" : "logo";
       if (VENDOR_LOGOS[key]) {
         const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-        svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("aria-hidden", "true");
+        svg.setAttribute("viewBox", box || "0 0 24 24"); svg.setAttribute("aria-hidden", "true");
         const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
         path.setAttribute("d", VENDOR_LOGOS[key]); path.style.fill = color;
         svg.append(path); logo.append(svg);
