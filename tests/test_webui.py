@@ -110,6 +110,21 @@ class WebRoutesTest(unittest.TestCase):
         self.assertEqual([c["name"] for c in data["checks"]][0], "RIPEstat")
         self.assertIn("ok", data["checks"][0])
 
+    def test_doctor_route_tests_one_source(self):
+        patch_sources(self, default_sources())
+        meta = json.loads(urllib.request.urlopen(self.base + "/api/meta", timeout=5).read())
+        self.assertIn("IX.br", meta["doctor_sources"])
+        req = urllib.request.Request(self.base + "/api/doctor", data=b'{"source": "IX.br"}', method="POST",
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=5) as res:
+            data = json.loads(res.read())
+        self.assertEqual([c["name"] for c in data["checks"]], ["IX.br"])
+        bad = urllib.request.Request(self.base + "/api/doctor", data=b'{"source": "X"}', method="POST",
+                                     headers={"Content-Type": "application/json"})
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            urllib.request.urlopen(bad, timeout=5)
+        self.assertEqual(ctx.exception.code, 400)
+
 
 def fake_irr(query, timeout):
     if "recursiveSetMembers" in query:

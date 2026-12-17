@@ -144,6 +144,39 @@ class DoctorTest(unittest.TestCase):
         self.assertEqual(checks["IX.br"]["status"], "FALHA")
 
 
+class DoctorDeadlineTest(unittest.TestCase):
+    def test_slow_source_fails_at_deadline_while_others_finish(self):
+        import threading, time
+        release = threading.Event()
+        self.addCleanup(release.set)
+
+        def check(name, timeout, ixbr):
+            if name == "IX.br":
+                release.wait(5)  # fonte que segura a conexao
+            return {"ok": True}
+
+        with mock.patch.object(toolkit, "doctor_check", side_effect=check):
+            started = time.monotonic()
+            ok, rows = toolkit.run_doctor(5, "sp", deadline=0.3)
+            elapsed = time.monotonic() - started
+        by_name = {row[0]: row for row in rows}
+        self.assertFalse(ok)
+        self.assertEqual([row[0] for row in rows], toolkit.DOCTOR_SOURCES)
+        self.assertEqual(by_name["IX.br"][1], "FALHA")
+        self.assertIn("sem resposta em", by_name["IX.br"][3])
+        self.assertEqual(by_name["RIPEstat"][1], "OK")
+        self.assertLess(elapsed, 2)  # em paralelo e cortado no prazo, nao esperou os 5 s
+
+    def test_single_source_and_unknown_source(self):
+        with mock.patch.object(toolkit, "doctor_check", return_value={"ok": True}) as check:
+            ok, rows = toolkit.run_doctor(5, "sp", ["PeeringDB"])
+        self.assertTrue(ok)
+        self.assertEqual([row[0] for row in rows], ["PeeringDB"])
+        self.assertEqual(check.call_count, 1)
+        with self.assertRaises(toolkit.ToolError):
+            toolkit.run_doctor(5, "sp", ["Inexistente"])
+
+
 class RpkiTest(unittest.TestCase):
     def test_without_origin_is_unknown_and_offline(self):
         sources = patch_sources(self, FakeSources())

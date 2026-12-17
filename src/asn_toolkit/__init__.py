@@ -26,6 +26,7 @@ import urllib.parse
 import urllib.request
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -1399,39 +1400,59 @@ def cmd_rdap(args: argparse.Namespace) -> int:
     return 0
 
 
-def run_doctor(timeout: float, ixbr: str) -> tuple[bool, list[list[str]]]:
-    """Testa cada fonte externa. Linhas: [fonte, OK|FALHA, tempo, detalhe]."""
-    checks = [
-        ("RIPEstat", lambda: get_prefix_overview("8.8.8.0/24", timeout)),
-        ("RIPEstat RPKI", lambda: get_rpki_validation("8.8.8.0/24", "AS15169", timeout)),
-        ("PeeringDB", lambda: peeringdb_net("AS15169", timeout)),
-        ("RDAP", lambda: rdap_lookup("AS15169", timeout)),
-        ("IX.br", lambda: ix_br_participants(ixbr, timeout)),
-        ("IRR (NTT)", lambda: irr_lookup_route("8.8.8.0/24", timeout)),
-    ]
-    rows: list[list[str]] = []
-    ok = True
-    for name, fn in checks:
-        started = time.monotonic()
-        try:
-            result = fn()
-            elapsed = time.monotonic() - started
-            # Some sources report failures as data instead of raising
-            # (IRR/RPKI return status "unknown" with a reason).
-            if isinstance(result, dict) and result.get("status") == "unknown" and result.get("reason"):
-                raise ToolError(str(result["reason"]))
-            if isinstance(result, list) and not result:
-                raise ToolError("nenhum item retornado; o formato da fonte pode ter mudado")
-            status = "OK"
-            detail = "-"
-            if isinstance(result, list):
-                detail = f"{len(result)} itens"
-            rows.append([name, status, f"{elapsed:.2f}s", detail])
-        except Exception as exc:
-            ok = False
-            elapsed = time.monotonic() - started
-            rows.append([name, "FALHA", f"{elapsed:.2f}s", str(exc)])
-    return ok, rows
+DOCTOR_SOURCES = ["RIPEstat", "RIPEstat RPKI", "PeeringDB", "RDAP", "IX.br", "IRR (NTT)"]
+# Prazo TOTAL de cada fonte. O timeout das consultas vale por leitura do socket: uma fonte
+# que manda os dados devagar (a pagina do IX.br e grande) passaria muito dele.
+DOCTOR_DEADLINE = 25.0
+# Teste que estourou o prazo continua rodando ate o timeout do socket; o pool e
+# compartilhado para que testes repetidos nao criem threads sem limite.
+_doctor_pool = ThreadPoolExecutor(max_workers=12, thread_name_prefix="doctor")
+
+
+def doctor_check(name: str, timeout: float, ixbr: str) -> Any:
+    checks = {
+        "RIPEstat": lambda: get_prefix_overview("8.8.8.0/24", timeout),
+        "RIPEstat RPKI": lambda: get_rpki_validation("8.8.8.0/24", "AS15169", timeout),
+        "PeeringDB": lambda: peeringdb_net("AS15169", timeout),
+        "RDAP": lambda: rdap_lookup("AS15169", timeout),
+        "IX.br": lambda: ix_br_participants(ixbr, timeout),
+        "IRR (NTT)": lambda: irr_lookup_route("8.8.8.0/24", timeout),
+    }
+    if name not in checks:
+        raise ToolError(f"Fonte desconhecida: {name}. Use: {', '.join(DOCTOR_SOURCES)}")
+    return checks[name]()
+
+
+def _doctor_row(name: str, started: float, future: Any, deadline: float) -> list[str]:
+    """Espera o teste ate o prazo total. Linha: [fonte, OK|FALHA, tempo, detalhe]."""
+    try:
+        result = future.result(timeout=max(0.0, started + deadline - time.monotonic()))
+        elapsed = time.monotonic() - started
+        # Some sources report failures as data instead of raising
+        # (IRR/RPKI return status "unknown" with a reason).
+        if isinstance(result, dict) and result.get("status") == "unknown" and result.get("reason"):
+            raise ToolError(str(result["reason"]))
+        if isinstance(result, list) and not result:
+            raise ToolError("nenhum item retornado; o formato da fonte pode ter mudado")
+        detail = f"{len(result)} itens" if isinstance(result, list) else "-"
+        return [name, "OK", f"{elapsed:.2f}s", detail]
+    except FutureTimeout:
+        return [name, "FALHA", f"{deadline:.0f}s", f"sem resposta em {deadline:.0f}s"]
+    except Exception as exc:
+        return [name, "FALHA", f"{time.monotonic() - started:.2f}s", str(exc)]
+
+
+def run_doctor(timeout: float, ixbr: str, sources: list[str] | None = None,
+               deadline: float = DOCTOR_DEADLINE) -> tuple[bool, list[list[str]]]:
+    """Testa as fontes externas em paralelo, cada uma com prazo total `deadline`."""
+    names = sources or DOCTOR_SOURCES
+    for name in names:
+        if name not in DOCTOR_SOURCES:
+            raise ToolError(f"Fonte desconhecida: {name}. Use: {', '.join(DOCTOR_SOURCES)}")
+    started = time.monotonic()
+    futures = {name: _doctor_pool.submit(doctor_check, name, timeout, ixbr) for name in names}
+    rows = [_doctor_row(name, started, futures[name], deadline) for name in names]
+    return all(row[1] == "OK" for row in rows), rows
 
 
 def cmd_doctor(args: argparse.Namespace) -> int:
@@ -1668,6 +1689,8 @@ class WebHandler(BaseHTTPRequestHandler):
                 "version": package_version(),
                 "transit_asns": bgpgen.TRANSIT_ASNS,
                 "max_cone_asns": bgpgen.MAX_CONE_ASNS,
+                "doctor_sources": DOCTOR_SOURCES,
+                "doctor_deadline": DOCTOR_DEADLINE,
             })
         elif path == "/api/overview":
             self.send_json(200, api_overview(self.snapshot_path))
@@ -1708,8 +1731,14 @@ class WebHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802
         path = urllib.parse.urlsplit(self.path).path
-        if path == "/api/doctor":  # sem corpo: so testa as fontes externas
-            ok, rows = run_doctor(self.timeout_seconds, self.doctor_ixbr)
+        if path == "/api/doctor":  # {} testa todas; {"source": "IX.br"} so uma (o painel pede uma por vez)
+            try:
+                has_body = int(self.headers.get("Content-Length") or 0) > 0
+                source = str(self.read_payload().get("source") or "") if has_body else ""
+                ok, rows = run_doctor(self.timeout_seconds, self.doctor_ixbr, [source] if source else None)
+            except (ToolError, json.JSONDecodeError, ValueError) as exc:
+                self.send_json(400, {"error": str(exc)})
+                return
             self.send_json(200, {"ok": ok, "checks": [
                 {"name": r[0], "ok": r[1] == "OK", "time": r[2], "detail": r[3]} for r in rows]})
             return

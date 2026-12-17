@@ -861,9 +861,9 @@ PAGE = r"""<!DOCTYPE html>
     show(box, items.length > 0);
   }
   function error(box, text) { box.textContent = text || ""; show(box, !!text); }
-  async function api(path, body) {
+  async function api(path, body, signal) {
     const res = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" },
-                                          body: JSON.stringify(body) } : {});
+                                          body: JSON.stringify(body), signal } : { signal });
     const data = await res.json().catch(() => ({ error: "Resposta inválida do servidor" }));
     if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
     return data;
@@ -1304,33 +1304,54 @@ PAGE = r"""<!DOCTYPE html>
   }
 
   // ---- Fontes externas (o "ao vivo" do painel) ----
+  // Uma requisicao por fonte, todas em paralelo: cada linha muda assim que a fonte responde.
+  // O servidor corta cada fonte no prazo total (doctor_deadline); o navegador espera um pouco
+  // mais e desiste sozinho, para o card nunca ficar preso em "Testando…".
   async function testSources() {
     const btn = $("src-btn");
+    const names = (meta && meta.doctor_sources) || [];
+    const limit = ((meta && meta.doctor_deadline) || 25) * 1000 + 10000;
     btn.disabled = true; btn.textContent = "Testando…";
     $("src-ping").classList.remove("on");
-    try {
-      const r = await api("/api/doctor", {});
-      const up = r.checks.filter((c) => c.ok).length;
-      $("src-count").textContent = up + "/" + r.checks.length;
-      $("src-ping").style.setProperty("--c", up === r.checks.length ? "var(--good)" : up ? "var(--warn-fill)" : "var(--bad)");
-      $("src-ping").classList.add("on");
-      $("src-hint").textContent = "Testado às " + new Date().toLocaleTimeString("pt-BR");
-      $("src-list").replaceChildren(...r.checks.map((c, i) => {
-        const li = el("li"), ic = el("span", "ic"), dot = el("span", "ping" + (c.ok ? " on" : ""));
-        dot.style.setProperty("--c", c.ok ? "var(--good)" : "var(--bad)");
-        ic.append(dot);
-        const main = el("div", "main");
-        main.append(el("b", null, c.name), el("span", null, c.ok ? "respondeu em " + c.time : (c.detail || "sem resposta")));
-        if (!c.ok && c.detail) main.title = c.detail;
-        li.style.animationDelay = (i * 50) + "ms";
-        li.append(ic, main, el("span", "st " + (c.ok ? "ok" : "bad"), c.ok ? "OK" : "falha"));
-        return li;
-      }));
-    } catch (e) {
-      $("src-hint").textContent = "Falha ao testar: " + e.message;
-    } finally {
-      btn.disabled = false; btn.textContent = "Testar de novo";
-    }
+    $("src-count").textContent = "0/" + names.length;
+    $("src-hint").textContent = "Testando " + names.length + " fontes em paralelo…";
+    const rows = names.map((name, i) => {
+      const li = el("li"), ic = el("span", "ic"), dot = el("span", "ping on"), main = el("div", "main");
+      dot.style.setProperty("--c", "var(--tx3)");
+      ic.append(dot);
+      const sub = el("span", null, "testando…"), st = el("span", "st", "…");
+      main.append(el("b", null, name), sub);
+      li.style.animationDelay = (i * 50) + "ms";
+      li.append(ic, main, st);
+      return { li, dot, main, sub, st };
+    });
+    $("src-list").replaceChildren(...rows.map((r) => r.li));
+    let up = 0;
+    await Promise.all(names.map(async (name, i) => {
+      const r = rows[i], ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), limit);
+      let c;
+      try {
+        c = (await api("/api/doctor", { source: name }, ctl.signal)).checks[0];
+      } catch (e) {
+        c = { name, ok: false, detail: e.name === "AbortError"
+          ? "sem resposta do painel em " + Math.round(limit / 1000) + " s" : e.message };
+      } finally {
+        clearTimeout(timer);
+      }
+      r.dot.className = "ping" + (c.ok ? " on" : "");
+      r.dot.style.setProperty("--c", c.ok ? "var(--good)" : "var(--bad)");
+      r.sub.textContent = c.ok ? "respondeu em " + c.time : (c.detail || "sem resposta");
+      if (!c.ok && c.detail) r.main.title = c.detail;
+      r.st.className = "st " + (c.ok ? "ok" : "bad");
+      r.st.textContent = c.ok ? "OK" : "falha";
+      if (c.ok) up++;
+      $("src-count").textContent = up + "/" + names.length;
+    }));
+    $("src-ping").style.setProperty("--c", up === names.length ? "var(--good)" : up ? "var(--warn-fill)" : "var(--bad)");
+    $("src-ping").classList.add("on");
+    $("src-hint").textContent = names.length ? "Testado às " + new Date().toLocaleTimeString("pt-BR")
+      : "Falha ao testar: lista de fontes indisponível";
+    btn.disabled = false; btn.textContent = "Testar de novo";
   }
   $("src-btn").addEventListener("click", testSources);
 
