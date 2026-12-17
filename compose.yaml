@@ -1,29 +1,29 @@
-# ASN Toolkit em container: painel web + check agendado dos seus blocos.
+# ASN Toolkit em container: painel web + auditoria agendada dos seus blocos.
 #
-#   cp .env.example .env           # ajuste porta, intervalo e perfil (opcional)
-#   docker compose up -d --build   # sobe painel e verificador
+#   cp .env.example .env && mkdir -p estado   # ajuste o .env antes do primeiro up
+#   docker compose up -d --build              # painel em http://127.0.0.1:8090
+#   docker compose up -d --build painel verificador   # depois de mudar o codigo
 #   docker compose logs -f verificador
-#   docker compose down            # para tudo (o snapshot fica em ./estado)
+#   docker compose down                       # para tudo (o snapshot fica em ./estado)
 #
-# CLI avulsa, com o diretorio do projeto em /data:
+# Comandos avulsos, com a pasta do projeto em /data:
 #   docker compose run --rm asn-toolkit doctor
-#   docker compose run --rm asn-toolkit prefix 203.0.113.0/24
+#   docker compose run --rm asn-toolkit discover AS64500 -o meus-blocos.json
 #
-# Servicos:
-#   painel       asn-toolkit serve em ASN_TOOLKIT_IP (padrao 127.0.0.1). Sem login: use
-#                outro IP so em rede confiavel.
-#   verificador  roda check-meus-blocos a cada ASN_TOOLKIT_INTERVALO segundos e grava
-#                o snapshot que o painel mostra. Le meus-blocos.json da raiz do projeto.
+# Servicos (mesma imagem, asn-toolkit:latest):
+#   painel       painel web (asn-toolkit serve) em ASN_TOOLKIT_IP:ASN_TOOLKIT_PORTA.
+#                Sem login: so use outro IP alem de 127.0.0.1 em rede confiavel.
+#   verificador  roda check-meus-blocos a cada ASN_TOOLKIT_INTERVALO segundos e grava o
+#                snapshot que o painel mostra. Le meus-blocos.json da raiz do projeto.
+#   asn-toolkit  CLI avulsa (perfil "cli": so sobe com docker compose run).
 #
-# Estado (snapshot e cache) fica numa pasta local, ASN_TOOLKIT_ESTADO (padrao ./estado).
-# A pasta precisa existir antes do "up" (mkdir -p estado): o compose nao a cria, para
-# ela nao nascer com dono root. Os containers rodam com o seu UID/GID (ASN_TOOLKIT_UID e
-# ASN_TOOLKIT_GID no .env), entao os arquivos gravados ficam no seu nome.
+# O snapshot fica numa pasta local, ASN_TOOLKIT_ESTADO (padrao ./estado). Ela precisa
+# existir antes do "up": o compose nao a cria, para ela nao nascer com dono root. Os
+# containers rodam com o seu UID/GID (ASN_TOOLKIT_UID e ASN_TOOLKIT_GID no .env), entao
+# os arquivos gravados ficam no seu nome.
 #
-# Medido na v0.1.0: pico de 15-18 MiB de RAM e menos de 1,2 s de CPU por
-# comando (o resto do tempo e espera de rede). A ferramenta usa uma unica
-# thread, entao 1 CPU basta; 256 MiB deixam folga para configs grandes no
-# check-meus-blocos. Ajuste aqui se precisar de mais.
+# Limites: 1 CPU e 256 MiB por servico. Quase todo o tempo e espera de rede, entao
+# sobra folga mesmo com as consultas em paralelo do painel. Ajuste aqui se precisar.
 
 x-limites: &limites
   user: "${ASN_TOOLKIT_UID:-1000}:${ASN_TOOLKIT_GID:-1000}"
