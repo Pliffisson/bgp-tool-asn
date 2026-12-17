@@ -209,6 +209,12 @@ PAGE = r"""<!DOCTYPE html>
   .stepper li.active .label b, .stepper li.done .label b { color: var(--ink); }
   .stepper .label span { display: block; font-size: 12px; color: var(--muted); }
   .type-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .vendor-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .vendor-card { align-items: center; }
+  .vendor-card .logo { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 8px;
+                       background: var(--card2); }
+  .vendor-card .logo svg { width: 24px; height: 24px; }
+  .vendor-card:has(input:checked) .logo { background: var(--panel); box-shadow: 0 0 0 1px var(--accent); }
   .type-card { position: relative; display: flex; gap: 10px; align-items: flex-start; margin: 0; padding: 11px 12px;
                border: 1px solid var(--line); border-radius: 10px; cursor: pointer; font-weight: 400;
                transition: border-color .15s, background-color .15s; }
@@ -674,16 +680,13 @@ PAGE = r"""<!DOCTYPE html>
         <div class="session-cols">
         <fieldset class="group">
           <legend class="group-title">Seu roteador</legend>
-          <div class="row">
-            <div>
-              <label for="vendor">Fabricante</label>
-              <select id="vendor" name="vendor"></select>
-            </div>
-            <div>
-              <label for="local_asn">Seu ASN</label>
-              <input id="local_asn" name="local_asn" placeholder="AS64496" required>
-            </div>
-          </div>
+          <fieldset>
+            <legend>Fabricante</legend>
+            <div class="vendor-grid" id="vendor-grid"></div>
+          </fieldset>
+          <select id="vendor" name="vendor" class="hidden" aria-hidden="true" tabindex="-1"></select>
+          <label for="local_asn">Seu ASN</label>
+          <input id="local_asn" name="local_asn" placeholder="AS64496" required>
           <div id="profile-wrap" class="hidden">
             <label class="check"><input type="checkbox" id="use_profile" checked>
               <span><span id="profile-label">Usar perfil do roteador</span>
@@ -909,6 +912,40 @@ PAGE = r"""<!DOCTYPE html>
       return card;
     }));
   }
+  // Logos: um path SVG fixo por fabricante (logos_fabricantes.py), nunca dado externo.
+  const VENDOR_LOGOS = __VENDOR_LOGOS__;
+  const VENDOR_INFO = {  // [marca, sistema, cor da marca]; MikroTik usa a cor do texto para aparecer no tema escuro
+    huawei: ["Huawei", "VRP", "#ff0000"], junos: ["Juniper", "Junos", "#84b135"],
+    iosxr: ["Cisco", "IOS-XR", "#1ba0d7"], routeros: ["MikroTik", "RouterOS v7", "var(--ink)"],
+  };
+  function renderVendors() {  // mesmo esquema dos tipos: o select escondido guarda o valor
+    $("vendor-grid").replaceChildren(...Object.entries(meta.vendors).map(([key, fallback]) => {
+      const [brand, os, color] = VENDOR_INFO[key] || [fallback, "", "var(--ink)"];
+      const card = document.createElement("label");
+      card.className = "type-card vendor-card";
+      const input = document.createElement("input");
+      input.type = "radio"; input.name = "vendor_card"; input.value = key;
+      input.checked = $("vendor").value === key;
+      input.addEventListener("change", () => {
+        $("vendor").value = key;
+        $("vendor").dispatchEvent(new Event("change"));
+      });
+      const logo = document.createElement("span"); logo.className = "logo";
+      if (VENDOR_LOGOS[key]) {
+        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("aria-hidden", "true");
+        const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        path.setAttribute("d", VENDOR_LOGOS[key]); path.style.fill = color;
+        svg.append(path); logo.append(svg);
+      }
+      const text = document.createElement("span");
+      const b = document.createElement("b"); b.textContent = brand;
+      const small = document.createElement("small"); small.textContent = os;
+      text.append(b, small);
+      card.append(input, logo, text);
+      return card;
+    }));
+  }
   const CHECK = ICON('<path d="M20 6 9 17l-5-5"/>');
   function setStep(n) {
     document.querySelectorAll("#stepper li").forEach((li) => {
@@ -1006,6 +1043,7 @@ PAGE = r"""<!DOCTYPE html>
     renderTypes();
     setStep(1);
     fillSelect($("vendor"), meta.vendors, d.vendor);
+    renderVendors();
     fillSelect($("export_mode"), meta.export_modes, "full");
     const EXPORT_LABELS = { full: "Full table (tabela completa)", default: "Só a rota default",
                             partial: "Parcial: seus blocos + rotas de clientes" };
@@ -2250,6 +2288,10 @@ PAGE = r"""<!DOCTYPE html>
 
 
 # A marca entra no fim para manter o HTML legivel: o base64 mora em marca_enw.py.
+import json  # noqa: E402
+
+from .logos_fabricantes import VENDOR_LOGO_PATHS  # noqa: E402
 from .marca_enw import FAVICON_PNG_B64, LOGO_CLARO_PNG_B64  # noqa: E402
 
-PAGE = PAGE.replace("__ENW_LOGO__", LOGO_CLARO_PNG_B64).replace("__ENW_FAVICON__", FAVICON_PNG_B64)
+PAGE = (PAGE.replace("__ENW_LOGO__", LOGO_CLARO_PNG_B64).replace("__ENW_FAVICON__", FAVICON_PNG_B64)
+        .replace("__VENDOR_LOGOS__", json.dumps(VENDOR_LOGO_PATHS)))
