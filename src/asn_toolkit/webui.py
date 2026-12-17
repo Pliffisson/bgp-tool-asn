@@ -61,8 +61,16 @@ PAGE = r"""<!DOCTYPE html>
   .page-head h1 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.01em; }
   .page-head p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
   .actions { display: flex; gap: 8px; flex-wrap: wrap; }
-  .gen-grid { display: grid; grid-template-columns: minmax(340px, 440px) minmax(0, 1fr); gap: 20px; align-items: start; }
-  .stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .gen-grid { display: grid; grid-template-columns: minmax(340px, 440px) minmax(0, 1fr); gap: 20px; align-items: stretch; }
+  .gen-grid > section { min-width: 0; }
+  .g-side { grid-column: 2; grid-row: 1; }
+  .g-wide { grid-column: 1 / -1; }
+  .session-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 28px; }
+  .session-cols > .group { margin-top: 10px; padding-top: 0; border-top: 0; }
+  @media (max-width: 1200px) {
+    .session-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .session-cols > .group:last-child { grid-column: 1 / -1; }
+  }
   @media (max-width: 900px) {
     .app { grid-template-columns: 1fr; }
     .sidebar { position: static; height: auto; flex-direction: row; align-items: center; gap: 4px;
@@ -71,6 +79,9 @@ PAGE = r"""<!DOCTYPE html>
     .nav-group { flex-direction: row; }
     .page { padding: 16px; }
     .gen-grid { grid-template-columns: 1fr; }
+    .g-side { grid-column: auto; grid-row: auto; }
+    .session-cols { grid-template-columns: 1fr; }
+    .session-cols > .group:not(:first-child) { margin-top: 18px; padding-top: 4px; border-top: 1px solid var(--line); }
   }
   section { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 20px;
             box-shadow: var(--shadow); }
@@ -111,6 +122,8 @@ PAGE = r"""<!DOCTYPE html>
            transition: filter .15s, background-color .15s; }
   button:hover:not(:disabled) { filter: brightness(1.08); }
   button.block { width: 100%; }
+  #gen-btn { display: block; width: auto; min-width: 240px; margin-left: auto; }
+  @media (max-width: 900px) { #gen-btn { width: 100%; } }
   button.secondary, a.btn { background: transparent; color: var(--accent); border: 1px solid var(--line); margin-top: 0; }
   a.btn { display: inline-block; padding: 10px 16px; border-radius: 8px; font-weight: 600; font-size: 14px;
           text-decoration: none; }
@@ -627,7 +640,6 @@ PAGE = r"""<!DOCTYPE html>
     <li data-step="3"><span class="dot">3</span><span class="label"><b>Configuração</b><span>Revisar e aplicar</span></span></li>
   </ol>
 <div class="gen-grid">
-  <div class="stack">
     <section>
       <div class="card-head"><span class="step-num" aria-hidden="true">1</span>
         <div><h2>Vizinho</h2><p>Quem é o vizinho e que tipo de sessão</p></div></div>
@@ -646,10 +658,11 @@ PAGE = r"""<!DOCTYPE html>
       <div id="lookup-error" class="msg error hidden" role="alert"></div>
     </section>
 
-    <section id="session-section" class="hidden">
+    <section id="session-section" class="g-wide hidden">
       <div class="card-head"><span class="step-num" aria-hidden="true">2</span>
         <div><h2>Sessão</h2><p>Seu roteador, IPs e filtros</p></div></div>
       <form id="gen-form" autocomplete="off">
+        <div class="session-cols">
         <fieldset class="group">
           <legend class="group-title">Seu roteador</legend>
           <div class="row">
@@ -739,6 +752,7 @@ PAGE = r"""<!DOCTYPE html>
           <label class="check hidden" id="default-wrap"><input type="checkbox" id="accept_default" name="accept_default">
             <span>Aceitar rota default do upstream</span></label>
         </fieldset>
+        </div>
 
         <details class="advanced">
           <summary>Opções avançadas</summary>
@@ -760,10 +774,8 @@ PAGE = r"""<!DOCTYPE html>
       </form>
       <div id="gen-error" class="msg error hidden" role="alert"></div>
     </section>
-  </div>
 
-  <div class="stack">
-    <section id="summary" class="hidden" aria-live="polite">
+    <section id="summary" class="g-side hidden" aria-live="polite">
       <h2>Dados encontrados</h2>
       <p class="peer-name" id="sum-name"></p>
       <p class="muted" id="sum-source"></p>
@@ -778,7 +790,7 @@ PAGE = r"""<!DOCTYPE html>
       <details id="sum-details"><summary>Ver ASNs e prefixos</summary><pre id="sum-lists"></pre></details>
     </section>
 
-    <section id="result" class="hidden">
+    <section id="result" class="g-wide hidden">
       <div class="config-head">
         <h2 id="result-title">Configuração</h2>
         <div><span id="copied" class="copied hidden">Copiado</span>
@@ -793,7 +805,7 @@ PAGE = r"""<!DOCTYPE html>
       <ol class="checklist" id="apply-steps"></ol>
     </section>
 
-    <section id="placeholder" class="empty-state">
+    <section id="placeholder" class="g-side empty-state">
       <div class="empty-icons" aria-hidden="true">
         <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
         <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M10.8 7.2 6.2 16.8M13.2 7.2l4.6 9.6M7.5 19h9"/></svg></span>
@@ -803,7 +815,6 @@ PAGE = r"""<!DOCTYPE html>
       <p>Escolha o tipo de sessão, informe o ASN e clique em <b>Buscar no IRR</b>. Aqui aparecem o AS-SET, os prefixos encontrados e depois a configuração pronta para revisar.</p>
       <span class="chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg>Nada é aplicado no roteador</span>
     </section>
-  </div>
 </div>
 </div>
 </main>
