@@ -92,6 +92,55 @@ class GenericGeneratorTest(unittest.TestCase):
         self.assertLessEqual(max(sizes), bgpgen.ROS_SAFE_MODE_BLOCK)
         self.assertGreater(len(sizes), 2)
 
+    def test_shutdown_generates_disabled_session(self):
+        expected = {
+            "junos": ["deactivate protocols bgp group BGP-NOVO-v4", "deactivate protocols bgp group BGP-NOVO-v6"],
+            "huawei": [" peer 198.51.100.1 ignore", " peer 2001:db8::1 ignore"],
+            "iosxr": ["  shutdown"],
+            "routeros": ["disabled=yes"],
+            "eos": ["   neighbor 198.51.100.1 shutdown", "   neighbor 2001:db8::1 shutdown"],
+            "sros": ['/configure router "Base" bgp group "BGP-NOVO-v4" admin-state disable'],
+        }
+        for vendor, lines in expected.items():
+            with self.subTest(vendor=vendor):
+                up = bgpgen.generate(spec(vendor))
+                down = bgpgen.generate(spec(vendor, shutdown=True))
+                for line in lines:
+                    self.assertIn(line, down["config"])
+                    self.assertNotIn(line, up["config"])
+                self.assertIn("DESATIVADA", down["apply_steps"][-1])
+                self.assertTrue(any("DESATIVADA" in w for w in down["warnings"]))
+        steps = bgpgen.generate(spec("junos", shutdown=True))["apply_steps"][-1]
+        self.assertIn("activate protocols bgp group BGP-NOVO-v4", steps)
+
+    def test_eos_uses_asn_regex_mode_and_origin_validation(self):
+        result = bgpgen.generate(spec("eos"))
+        config = result["config"]
+        self.assertIn("ip as-path access-list BGP-BOGON-ASNS permit _[64496-131071]_ any", config)
+        self.assertIn("   match origin-as validity invalid", config)
+        self.assertIn("   set large-community 64496:1:2", config)
+        self.assertIn("   neighbor 198.51.100.1 maximum-routes 10 warning-limit 90 percent", config)
+        self.assertIn("      no neighbor 2001:db8::1 activate", config)
+        self.assertTrue(any(step.startswith("commit timer 00:10:00") for step in result["apply_steps"]))
+        self.assertTrue(any("regex-mode" in item for item in result["checklist"]))
+        ixrs = bgpgen.generate(spec("eos", "ixrs"))["config"]
+        self.assertIn("   no neighbor 198.51.100.1 enforce-first-as", ixrs)
+
+    def test_sros_enforce_first_as_never_resets_the_session(self):
+        result = bgpgen.generate(spec("sros"))
+        config = result["config"]
+        group = '/configure router "Base" bgp group "BGP-NOVO-v4"'
+        self.assertIn(f"{group} enforce-first-as true", config)
+        self.assertIn(f"{group} error-handling update-fault-tolerance true", config)
+        self.assertIn(f"{group} origin-validation ipv4 true", config)
+        self.assertIn('entry 80 from origin-validation-state invalid', config)
+        self.assertIn("route 192.0.2.1/32 route-type unicast blackhole admin-state enable", config)
+        self.assertIn("commit confirmed 10", " ".join(result["apply_steps"]))
+        ixrs = bgpgen.generate(spec("sros", "ixrs"))["config"]
+        self.assertNotIn("enforce-first-as", ixrs)
+        default = bgpgen.generate(spec("sros", export_mode="default"))["config"]
+        self.assertIn(f"{group} send-default ipv4 true", default)
+
     def test_rejects_invalid_input(self):
         with self.assertRaises(bgpgen.SpecError):
             bgpgen.generate(spec(peer_asn=64496))  # iBGP
@@ -212,6 +261,14 @@ class ProfileTest(unittest.TestCase):
     def test_default_export_uses_existing_policy(self):
         config = self.gen(export_mode="default")["config"]
         self.assertIn("neighbor 198.51.100.1 export BGPV4-CLIENTE-DEFAULT-OUT", config)
+
+    def test_shutdown_deactivates_group(self):
+        config = self.gen(export_mode="default", shutdown=True)["config"]
+        for version in (4, 6):
+            self.assertIn(f"deactivate protocols bgp group BGP-NOVO-v{version}", config)
+        self.assertIn("ativar depois", config)
+        self.assertIn(": activate protocols bgp group BGP-NOVO-v4 ; activate protocols bgp group BGP-NOVO-v6", config)
+        self.assertNotIn("deactivate", self.gen()["config"])
 
     def test_community_collision_and_scope(self):
         with self.assertRaises(bgpgen.SpecError):

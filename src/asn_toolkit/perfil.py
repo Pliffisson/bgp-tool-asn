@@ -411,6 +411,8 @@ def render(plan: bgpgen.Plan, profile: Profile) -> str:
             f"{group} neighbor {ip} family {'inet' if version == 4 else 'inet6'} unicast prefix-limit "
             f"maximum {plan.max_prefix[version]} teardown 90 idle-timeout 30"
         )
+        if spec.shutdown:
+            out.append(f"deactivate protocols bgp group BGP-{nome}-v{version}")
 
     # ---------------- cabecalho ----------------
     head = [

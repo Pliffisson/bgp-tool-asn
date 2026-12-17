@@ -730,6 +730,12 @@ PAGE = r"""<!DOCTYPE html>
           <p class="field-hint">Informe pelo menos um. Cada família vira uma sessão.</p>
           <label for="md5">Senha MD5 <span class="hint">(opcional; não fica salva)</span></label>
           <input id="md5" name="md5" type="password" autocomplete="new-password">
+          <label for="session_state">Sessão ao aplicar</label>
+          <select id="session_state" name="session_state" aria-describedby="state-hint">
+            <option value="up">Ativa: sobe e troca rotas</option>
+            <option value="down">Desativada: configura tudo, mas não sobe</option>
+          </select>
+          <p class="field-hint" id="state-hint">Desativada serve para preparar uma migração; o comando para ativar vem nos passos de aplicação.</p>
         </fieldset>
 
         <fieldset class="group">
@@ -916,11 +922,13 @@ PAGE = r"""<!DOCTYPE html>
   // Logos: um path SVG fixo por fabricante (logos_fabricantes.py), nunca dado externo.
   const VENDOR_LOGOS = __VENDOR_LOGOS__;
   // [marca, sistema, cor da marca, viewBox]; MikroTik usa a cor do texto para aparecer no tema escuro.
-  // Juniper e Cisco sao logotipos escritos numa faixa fina do quadrado 24x24: o viewBox recorta so a
+  // Juniper, Cisco e Nokia sao logotipos escritos numa faixa fina do quadrado 24x24: o viewBox recorta so a
   // faixa desenhada (Juniper y 8,7-15,3; Cisco y 6,2-18,4) para o logo crescer na caixa larga.
   const VENDOR_INFO = {
     huawei: ["Huawei", "VRP", "#ff0000"], junos: ["Juniper", "Junos", "#84b135", "0 8.3 24 7.4"],
     iosxr: ["Cisco", "IOS-XR", "#1ba0d7", "0 5.8 24 12.9"], routeros: ["MikroTik", "RouterOS v7", "var(--ink)"],
+    // Arista: logotipo de 1115x175 em azul-marinho (cor do texto, para o tema escuro); Nokia: faixa y 9,2-14,8.
+    eos: ["Arista", "EOS", "var(--ink)", "0 0 1115 175"], sros: ["Nokia", "SR OS", "#005aff", "0 8.9 24 6.2"],
   };
   function renderVendors() {  // mesmo esquema dos tipos: o select escondido guarda o valor
     $("vendor-grid").replaceChildren(...Object.entries(meta.vendors).map(([key, fallback]) => {
@@ -1006,7 +1014,8 @@ PAGE = r"""<!DOCTYPE html>
       items.push(li("Cone com " + cone.length.toLocaleString("pt-BR") + " ASNs (limite " + limit
         + "): o AS-path só é conferido no primeiro AS"));
     }
-    const first = vendor === "junos" ? "enforce-first-as no group"
+    const first = vendor === "junos" || vendor === "sros" ? "enforce-first-as no group"
+      : vendor === "eos" ? "enforce-first-as no vizinho"
       : vendor === "routeros" ? "conferido no filtro de entrada"
       : "checagem padrão do roteador";
     items.push(li("Primeiro AS do caminho tem que ser AS" + peer + " (" + first + ")"));
@@ -1153,7 +1162,7 @@ PAGE = r"""<!DOCTYPE html>
         name_prefix: f("name_prefix"), include_shared: $("include_shared").checked,
         short_name: f("short_name"), role_policies: f("role_policies"),
         use_profile: $("use_profile").checked, community_id: f("community_id"),
-        blackhole: $("blackhole").checked,
+        blackhole: $("blackhole").checked, shutdown: $("session_state").value === "down",
       });
       $("result-title").textContent = r.session_name + " · " + r.vendor_name;
       $("config").textContent = r.config;

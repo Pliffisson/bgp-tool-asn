@@ -1541,6 +1541,7 @@ def build_spec(payload: dict[str, Any], data: dict[str, Any] | None,
         profile=profile if str(payload.get("vendor") or "") == "junos" else None,
         community_id=number("community_id"),
         blackhole=payload.get("blackhole", True) not in (False, "false", "0", 0),
+        shutdown=payload.get("shutdown", False) in (True, "true", "1", 1),
         cone_asns=[int(m[2:]) for m in (str(x).upper() for x in data.get("members") or [])
                    if re.fullmatch(r"AS\d{1,10}", m)],
     )
@@ -1581,6 +1582,7 @@ def cmd_gen_config(args: argparse.Namespace) -> int:
         "role_policies": args.role_policies,
         "community_id": args.community_id,
         "blackhole": not args.no_blackhole,
+        "shutdown": args.shutdown,
     }
     try:
         profile = perfil.Profile.load(args.profile) if args.profile else None
@@ -2421,7 +2423,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     gen = sub.add_parser(
         "gen-config", parents=[common],
-        help="gera a configuracao BGP de uma sessao a partir do IRR (Huawei, Junos, IOS-XR, RouterOS)",
+        help="gera a configuracao BGP de uma sessao a partir do IRR (Huawei, Junos, IOS-XR, RouterOS, EOS, SR OS)",
     )
     gen.add_argument("asn", help="ASN do vizinho, ex: AS64500")
     gen.add_argument("--vendor", required=True, choices=list(bgpgen.VENDORS), help="fabricante do seu roteador")
@@ -2449,6 +2451,8 @@ def build_parser() -> argparse.ArgumentParser:
     gen.add_argument("--no-rpki", action="store_true", help="nao descartar rotas RPKI invalidas")
     gen.add_argument("--no-blackhole", action="store_true",
                      help="cliente: nao aceitar blackhole (community 65535:666, RFC 7999)")
+    gen.add_argument("--shutdown", action="store_true",
+                     help="gerar a sessao desativada (configura tudo, mas nao sobe; ex.: migracao)")
     gen.add_argument(
         "--name-prefix", default=os.environ.get("ASN_TOOLKIT_NAME_PREFIX", bgpgen.DEFAULT_OBJECT_PREFIX),
         help="prefixo opcional em todos os nomes, ex.: LAB (env ASN_TOOLKIT_NAME_PREFIX)",

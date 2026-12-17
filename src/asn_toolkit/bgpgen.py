@@ -40,6 +40,8 @@ VENDORS = {
     "junos": "Juniper Junos",
     "iosxr": "Cisco IOS-XR",
     "routeros": "MikroTik RouterOS v7",
+    "eos": "Arista EOS",
+    "sros": "Nokia SR OS (MD-CLI)",
 }
 
 SESSION_TYPES = {
@@ -167,6 +169,8 @@ class SessionSpec:
     cone_asns: list[int] = field(default_factory=list)
     # Cliente: aceitar blackhole (RFC 7999) dentro dos blocos dele.
     blackhole: bool = True
+    # Sessao configurada mas desligada (ex.: migracao do cliente para esta caixa).
+    shutdown: bool = False
 
 
 @dataclass
@@ -516,6 +520,10 @@ def build_plan(spec: SessionSpec) -> Plan:
         else:
             rejects_transit = True
 
+    if spec.shutdown:
+        warnings.append("Sessao gerada DESATIVADA: configura tudo, mas nao sobe. "
+                        "O comando para ativar esta nos passos de aplicacao")
+
     reuse = spec.role_policies == "reuse" or (spec.role_policies == "auto" and session == "upstream")
     if reuse and spec.vendor == "junos" and spec.accept_default:
         warnings.append("Rota default do upstream: quem decide e a sua politica de IMPORT existente")
@@ -624,11 +632,40 @@ def name_check_command(plan: Plan) -> str:
         "junos": f'show configuration | display set | match "{pattern}"',
         "iosxr": f"show running-config | include {pattern}",
         "routeros": f'/routing/filter/rule print count-only where chain~"{pattern}"',
+        "eos": f'show running-config | grep -E "{pattern}"',
+        # MD-CLI: entre apostrofos o padrao e regex (ERE); entre aspas seria texto literal.
+        "sros": f"admin show configuration | match '{pattern}'",
     }[plan.spec.vendor]
+
+
+def activate_commands(plan: Plan) -> list[str]:
+    """Comandos que ligam a sessao gerada desativada (shutdown)."""
+    vendor = plan.spec.vendor
+    if vendor == "junos":
+        return [f"activate protocols bgp group {plan.session(v)}" for v in plan.families]
+    if vendor == "huawei":
+        return [f"bgp {plan.spec.local_asn}"] + [f" undo peer {plan.neighbors[v]} ignore" for v in plan.families]
+    if vendor == "iosxr":
+        return [f"router bgp {plan.spec.local_asn}"] + [
+            f" neighbor {plan.neighbors[v]} no shutdown" for v in plan.families]
+    if vendor == "eos":
+        return [f"router bgp {plan.spec.local_asn}"] + [
+            f" no neighbor {plan.neighbors[v]} shutdown" for v in plan.families]
+    if vendor == "sros":
+        return [f'/configure router "Base" bgp group "{plan.session(v)}" admin-state enable' for v in plan.families]
+    return [f"/routing/bgp/connection enable [find name={plan.session(v)}]" for v in plan.families]
 
 
 def apply_steps(plan: Plan) -> list[str]:
     """Como aplicar com rollback automatico, conforme a documentacao do fabricante."""
+    steps = _apply_steps(plan)
+    if plan.spec.shutdown:
+        steps.append("a sessao entra DESATIVADA. Para ativar depois (ex.: na janela de migracao), "
+                     "com o mesmo cuidado de rollback: " + " ; ".join(c.strip() for c in activate_commands(plan)))
+    return steps
+
+
+def _apply_steps(plan: Plan) -> list[str]:
     ip = next(iter(plan.neighbors.values()))
     vendor = plan.spec.vendor
     if vendor == "huawei":
@@ -655,6 +692,23 @@ def apply_steps(plan: Plan) -> list[str]:
             "commit confirmed 300  -> desfaz sozinho em 5 min se nao for confirmado",
             f"verifique: show bgp neighbor {ip}",
             "tudo certo: commit   |   problema: espere o prazo; depois de confirmado: rollback configuration last 1",
+        ]
+    if vendor == "eos":
+        name = plan.session(plan.families[0])
+        return [
+            f"configure session {name}  (sessao de configuracao: nada vale ate o commit)",
+            "cole a configuracao e confira com show session-config diffs",
+            "commit timer 00:10:00  -> aplica e desfaz sozinho em 10 min se nao for confirmado",
+            f"verifique: show ip bgp neighbors {ip}" if ":" not in ip else f"verifique: show ipv6 bgp peers {ip}",
+            f"tudo certo: configure session {name} commit (confirma)   |   problema: espere o prazo (desfaz sozinho)",
+        ]
+    if vendor == "sros":
+        return [
+            "edit-config private  (candidata so sua: nada vale ate o commit)",
+            "cole a configuracao (linhas /configure em formato flat) e confira com compare",
+            "commit confirmed 10  -> aplica e desfaz sozinho em 10 min se nao for aceito",
+            f"verifique: show router bgp neighbor {ip}",
+            "tudo certo: commit confirmed accept   |   problema: commit confirmed cancel (desfaz na hora)",
         ]
     return [
         f"backup antes: /export file=antes-{plan.session(plan.families[0])}",
@@ -688,8 +742,10 @@ def shared_names(plan: Plan) -> list[str]:
         names += [plan.customer_community, plan.blackhole_community]
     elif plan.rejects_transit:
         names.append(plan.transit_asns)
-    if plan.spec.vendor in {"huawei", "iosxr"}:
+    if plan.spec.vendor in {"huawei", "iosxr", "eos", "sros"}:
         names += [plan.n(f"BGP{families}-MUITO-ESPECIFICO"), plan.n(f"BGP{families}-DEFAULT")]
+    if plan.spec.vendor == "sros":
+        names += [plan.origin_community, plan.blackhole_mark]
     if plan.spec.vendor == "junos":
         names.append(plan.origin_community)
         if not plan.reuse_role_policies:
@@ -738,11 +794,26 @@ def checklist(plan: Plan) -> list[str]:
             )
         if spec.vendor == "routeros":
             items.append("RouterOS: /routing/rpki com group=RPKI apontando para o seu validador")
+        if spec.vendor == "eos":
+            items.append(
+                "EOS: validacao de origem ligada em router bgp (rpki cache <nome> e rpki origin-validation / ebgp local); "
+                "sem ela match origin-as validity invalid nunca casa e nada e descartado"
+            )
+        if spec.vendor == "sros":
+            items.append(
+                "SR OS: rpki-session configurada em router \"Base\" origin-validation; o group ja liga "
+                "origin-validation ipv4/ipv6 (padrao e desligado)"
+            )
     if plan.filters_aspath:
         if spec.vendor == "huawei":
             items.append("Huawei: check-first-as ligado no bgp (padrao); confira que nao ha 'undo check-first-as'")
         elif spec.vendor == "iosxr":
             items.append("IOS-XR: enforce-first-as ligado (padrao); confira que nao ha 'bgp enforce-first-as disable'")
+        elif spec.vendor == "eos":
+            items.append(
+                "EOS: regex de AS-PATH no modo asn (padrao do EOS); confira que nao ha 'ip as-path regex-mode string' "
+                "(show running-config | include regex-mode deve voltar vazio)"
+            )
         elif spec.vendor == "routeros":
             items.append(
                 "RouterOS: teste o filtro de AS-PATH antes com /routing/filter/test-as-path-regexp "
@@ -762,6 +833,13 @@ def checklist(plan: Plan) -> list[str]:
             "Atualizando uma sessao que ja existe: remova antes as listas e politicas antigas dela; "
             "colar de novo so acrescenta e entradas que sairam do IRR continuariam aceitas"
         )
+    if spec.vendor == "eos":
+        items.append("EOS: max-prefix derruba a sessao ao passar do limite e ela nao volta sozinha "
+                     "(clear ip bgp <vizinho> depois de resolver)")
+    if spec.vendor == "sros":
+        items.append("SR OS: o max-prefix conta depois da IMPORT (post-import) e religa a sessao em 30 min")
+        items.append("SR OS: a marcacao de origem usa community replace: apaga as communities (padrao e large) "
+                     "que o vizinho mandou, como o 'community set' do Junos")
     if spec.vendor == "routeros" and spec.include_shared:
         items.append("RouterOS: colar a parte 1 de novo DUPLICA as regras compartilhadas; aplique-a so uma vez")
     items.append("Aplicar fora do horario de pico, com rollback automatico, e acompanhar a sessao e as rotas recebidas")
@@ -781,6 +859,15 @@ def blackhole_checklist(plan: Plan) -> list[str]:
                 f"Huawei: o blackhole usa next-hop {DISCARD_NEXT_HOP[4]} / {DISCARD_NEXT_HOP[6]} com rota estatica "
                 "para NULL0 (parte 1); confira que esses enderecos nao sao usados na caixa"
             )
+        if spec.vendor in {"eos", "sros"}:
+            items.append(
+                f"{VENDORS[spec.vendor].split(' (')[0]}: o blackhole usa next-hop {DISCARD_NEXT_HOP[4]} / "
+                f"{DISCARD_NEXT_HOP[6]} com rota estatica de descarte (parte 1); confira que esses enderecos "
+                "nao sao usados na caixa"
+            )
+        if spec.vendor == "sros":
+            items.append(f"SR OS: confira que o next-hop do blackhole resolve pela rota estatica "
+                         f"(show router route-table {DISCARD_NEXT_HOP[4]})")
         if spec.vendor == "junos":
             v = plan.families[0]
             items.append(
@@ -923,6 +1010,8 @@ def render_huawei(plan: Plan) -> str:
         out.append(f" peer {ip} description {plan.session(version)} {description}")
         if spec.md5:
             out.append(f" peer {ip} password cipher {spec.md5}")
+        if spec.shutdown:
+            out.append(f" peer {ip} ignore")
     for version in plan.families:
         ip = plan.neighbors[version]
         out.append(f" {'ipv4-family unicast' if version == 4 else 'ipv6-family unicast'}")
@@ -1076,6 +1165,8 @@ def render_junos(plan: Plan) -> str:
             f"{group} neighbor {ip} family {'inet' if version == 4 else 'inet6'} unicast prefix-limit "
             f"maximum {plan.max_prefix[version]} teardown 90 idle-timeout 30"
         )
+        if spec.shutdown:
+            out.append(f"deactivate protocols bgp group {plan.session(version)}")
     return "\n".join(compose(plan, "#", shared, out, "")) + "\n"
 
 
@@ -1188,6 +1279,8 @@ def render_iosxr(plan: Plan) -> str:
         out.append(f"  description {plan.session(version)} {description}")
         if spec.md5:
             out.append(f"  password clear {spec.md5}")
+        if spec.shutdown:
+            out.append("  shutdown")
         out.append(f"  address-family {'ipv4' if version == 4 else 'ipv6'} unicast")
         out.append(f"   route-policy {plan.import_policy(version)} in")
         out.append(f"   route-policy {plan.export_policy(version)} out")
@@ -1314,6 +1407,8 @@ def render_routeros(plan: Plan) -> str:
             parts.append(f'tcp-md5-key="{spec.md5}"')
         if plan.exports_default:
             parts.append("output.default-originate=always")
+        if spec.shutdown:
+            parts.append("disabled=yes")
         description = clean_text(spec.peer_name)
         if description:
             parts.append(f'comment="{description}"')
@@ -1345,11 +1440,303 @@ def render_routeros(plan: Plan) -> str:
     return "\n".join(out) + "\n"
 
 
+# ---------------------------------------------------------------------------
+# Arista EOS
+# ---------------------------------------------------------------------------
+# Sintaxe conferida no NLNOG BGP Filter Guide (exemplos EOS) e nos templates do
+# Arista AVD (eos_cli_config_gen). Regex de AS-PATH no modo asn, o padrao do EOS:
+# cada numero e um ASN inteiro e '[a-b]' e faixa de ASNs.
+
+
+def _eos_prefix_list(name: str, entries: list[Entry], version: int) -> list[str]:
+    lines = [f"{'ip' if version == 4 else 'ipv6'} prefix-list {name}"]
+    for index, entry in enumerate(entries, start=1):
+        line = f"   seq {index * 10} permit {entry}"
+        if entry.low > entry.length:
+            line += f" ge {entry.low}"
+        if entry.high > entry.length:
+            line += f" le {entry.high}"
+        lines.append(line)
+    lines.append("!")
+    return lines
+
+
+def _eos_bogon_asn_lines(name: str) -> list[str]:
+    lines = []
+    for low, high in BOGON_ASN_RANGES:
+        term = str(low) if low == high else f"[{low}-{high}]"
+        lines.append(f"ip as-path access-list {name} permit _{term}_ any")
+    return lines
+
+
+def render_eos(plan: Plan) -> str:
+    spec = plan.spec
+    shared: list[str] = []
+    for version in (4, 6):
+        zero = "0.0.0.0/0" if version == 4 else "::/0"
+        full = 32 if version == 4 else 128
+        shared += _eos_prefix_list(plan.shared("BOGONS", version), plan.bogons[version], version)
+        if plan.own[version]:
+            shared += _eos_prefix_list(plan.shared("MEUS-BLOCOS", version), plan.own[version], version)
+        too_specific = Entry(ipaddress.ip_network(zero), MAX_LEN[version] + 1, full)
+        shared += _eos_prefix_list(plan.shared("MUITO-ESPECIFICO", version), [too_specific], version)
+        shared += _eos_prefix_list(plan.shared("DEFAULT", version), [Entry(ipaddress.ip_network(zero), 0, 0)], version)
+    shared += _eos_bogon_asn_lines(plan.bogon_asns) + ["!"]
+    shared += [f"ip large-community-list {plan.customer_community} permit {spec.local_asn}:1:2", "!"]
+    shared += [f"ip community-list {plan.blackhole_community} permit {BLACKHOLE_COMMUNITY}", "!"]
+    if plan.accepts_blackhole:
+        shared += [f"ip route {DISCARD_NEXT_HOP[4]}/32 Null0 name BLACKHOLE",
+                   f"ipv6 route {DISCARD_NEXT_HOP[6]}/128 Null0 name BLACKHOLE", "!"]
+
+    out: list[str] = []
+    if plan.filters_aspath:
+        out += [f"ip as-path access-list {plan.aspath_name} permit {text_cone_regex(plan)} any", "!"]
+        if plan.rejects_transit:
+            out += [f"ip as-path access-list {plan.transit_asns} permit {TRANSIT_TEXT_REGEX} any", "!"]
+    for version in plan.families:
+        ip_kw = "ip" if version == 4 else "ipv6"
+        match_prefix = f"match {ip_kw} address prefix-list"
+        if plan.filters_by_irr:
+            out += _eos_prefix_list(plan.irr_list(version), plan.accept[version], version)
+        if plan.accepts_blackhole:
+            full = 32 if version == 4 else 128
+            out += _eos_prefix_list(plan.blackhole_list(version),
+                                    [Entry(e.network, e.length, full) for e in plan.accept[version]], version)
+
+        name = plan.import_policy(version)
+        seq = 0
+
+        def entry(kind: str, *body: str) -> None:
+            nonlocal seq
+            seq += 10
+            out.extend([f"route-map {name} {kind} {seq}", *[f"   {line}" for line in body], "!"])
+
+        if plan.accepts_blackhole:
+            # antes das recusas: um /32 de blackhole cairia no filtro de muito especifico.
+            entry("permit",
+                  f"match community {plan.blackhole_community}",
+                  f"{match_prefix} {plan.blackhole_list(version)}",
+                  f"match as-path {plan.aspath_name}",
+                  f"set community {BLACKHOLE_COMMUNITY} no-export",
+                  f"set large-community {plan.blackhole_tag}",
+                  f"set {ip_kw} next-hop {DISCARD_NEXT_HOP[version]}")
+        entry("deny", f"{match_prefix} {plan.shared('BOGONS', version)}")
+        entry("deny", f"{match_prefix} {plan.shared('MUITO-ESPECIFICO', version)}")
+        if plan.rejects_default:
+            entry("deny", f"{match_prefix} {plan.shared('DEFAULT', version)}")
+        if plan.own[version]:
+            entry("deny", f"{match_prefix} {plan.shared('MEUS-BLOCOS', version)}")
+        entry("deny", f"match as-path {plan.bogon_asns}")
+        if plan.rejects_transit:
+            entry("deny", f"match as-path {plan.transit_asns}")
+        if spec.rpki:
+            entry("deny", "match origin-as validity invalid")
+        # set large-community sem 'additive' substitui as large communities recebidas.
+        actions = [f"set local-preference {plan.local_pref}", f"set large-community {plan.tag}"]
+        if plan.filters_by_irr:
+            matches = [f"{match_prefix} {plan.irr_list(version)}"]
+            if plan.filters_aspath:
+                matches.append(f"match as-path {plan.aspath_name}")
+            entry("permit", *matches, *actions)  # o resto cai no deny implicito do route-map
+        else:
+            entry("permit", *actions)
+
+        name = plan.export_policy(version)
+        seq = 0
+        if plan.exports_full:
+            entry("deny", f"match community {plan.blackhole_community}")
+            entry("permit")
+        elif plan.exports_default:
+            out.append("! a default sai por default-originate; nada mais e anunciado")
+            entry("deny")
+        else:
+            if plan.own[version]:
+                entry("permit", f"{match_prefix} {plan.shared('MEUS-BLOCOS', version)}")
+            entry("permit", f"match large-community {plan.customer_community}")
+
+    description = clean_text(spec.peer_name) or f"AS{spec.peer_asn}"
+    out.append(f"router bgp {spec.local_asn}")
+    for version in plan.families:
+        ip = plan.neighbors[version]
+        out.append(f"   neighbor {ip} remote-as {spec.peer_asn}")
+        out.append(f"   neighbor {ip} description {plan.session(version)} {description}")
+        if spec.md5:
+            out.append(f"   neighbor {ip} password 0 {spec.md5}")
+        if spec.session_type == "ixrs":
+            out.append(f"   no neighbor {ip} enforce-first-as")
+        else:
+            out.append(f"   neighbor {ip} enforce-first-as")
+        out.append(f"   neighbor {ip} maximum-routes {plan.max_prefix[version]} warning-limit 90 percent")
+        if spec.shutdown:
+            out.append(f"   neighbor {ip} shutdown")
+    for version in plan.families:
+        out.append(f"   address-family {'ipv4' if version == 4 else 'ipv6'}")
+        for other in plan.families:
+            ip = plan.neighbors[other]
+            if other != version:
+                # uma familia por sessao: o vizinho da outra familia nao troca rotas aqui.
+                out.append(f"      no neighbor {ip} activate")
+                continue
+            out.append(f"      neighbor {ip} activate")
+            out.append(f"      neighbor {ip} route-map {plan.import_policy(version)} in")
+            out.append(f"      neighbor {ip} route-map {plan.export_policy(version)} out")
+            if plan.exports_default:
+                out.append(f"      neighbor {ip} default-originate always")
+    out.append("!")
+    return "\n".join(compose(plan, "!", shared, out, "!")) + "\n"
+
+
+# ---------------------------------------------------------------------------
+# Nokia SR OS (MD-CLI, formato flat)
+# ---------------------------------------------------------------------------
+# Sintaxe conferida na referencia de comandos MD-CLI (policy-options e router bgp)
+# e no NLNOG BGP Filter Guide. AS-PATH: cada termo e um ASN e a expressao casa o
+# caminho todo (como no Junos), sem ^ e $.
+
+_SROS_NO_EXPORT = "65535:65281"  # NO_EXPORT (RFC 1997) pelo valor: vale em qualquer versao
+
+
+def _sros_prefix_list(name: str, entries: list[Entry]) -> list[str]:
+    base = f'/configure policy-options prefix-list "{name}" prefix'
+    lines = []
+    for entry in entries:
+        if entry.low == entry.high == entry.length:
+            lines.append(f"{base} {entry} type exact")
+        else:
+            lines.append(f"{base} {entry} type range start-length {entry.low} end-length {entry.high}")
+    return lines
+
+
+def render_sros(plan: Plan) -> str:
+    spec = plan.spec
+    po = "/configure policy-options"
+    shared: list[str] = []
+    for version in (4, 6):
+        zero = "0.0.0.0/0" if version == 4 else "::/0"
+        full = 32 if version == 4 else 128
+        shared += [f'{po} prefix-list "{plan.shared("BOGONS", version)}" prefix {e} type longer'
+                   for e in plan.bogons[version]]
+        if plan.own[version]:
+            shared += _sros_prefix_list(plan.shared("MEUS-BLOCOS", version), plan.own[version])
+        shared += _sros_prefix_list(plan.shared("MUITO-ESPECIFICO", version),
+                                    [Entry(ipaddress.ip_network(zero), MAX_LEN[version] + 1, full)])
+        shared += _sros_prefix_list(plan.shared("DEFAULT", version), [Entry(ipaddress.ip_network(zero), 0, 0)])
+    terms = "|".join(str(low) if low == high else f"[{low}-{high}]" for low, high in BOGON_ASN_RANGES)
+    shared.append(f'{po} as-path "{plan.bogon_asns}" expression ".* ({terms}) .*"')
+    shared.append(f'{po} community "{plan.customer_community}" member "{spec.local_asn}:1:2"')
+    shared.append(f'{po} community "{plan.origin_community}" member "{plan.tag}"')
+    shared.append(f'{po} community "{plan.blackhole_community}" member "{BLACKHOLE_COMMUNITY}"')
+    if plan.accepts_blackhole:
+        for member in (BLACKHOLE_COMMUNITY, _SROS_NO_EXPORT, plan.blackhole_tag):
+            shared.append(f'{po} community "{plan.blackhole_mark}" member "{member}"')
+        shared.append(f'/configure router "Base" static-routes route {DISCARD_NEXT_HOP[4]}/32 '
+                      "route-type unicast blackhole admin-state enable")
+        shared.append(f'/configure router "Base" static-routes route {DISCARD_NEXT_HOP[6]}/128 '
+                      "route-type unicast blackhole admin-state enable")
+
+    out: list[str] = []
+    if plan.filters_aspath:
+        out.append(f'{po} as-path "{plan.aspath_name}" expression {junos_cone_regex(plan)}')
+        if plan.rejects_transit:
+            out.append(f'{po} as-path "{plan.transit_asns}" expression {junos_transit_regex()}')
+    for version in plan.families:
+        if plan.filters_by_irr:
+            out += _sros_prefix_list(plan.irr_list(version), plan.accept[version])
+        if plan.accepts_blackhole:
+            full = 32 if version == 4 else 128
+            out += _sros_prefix_list(plan.blackhole_list(version),
+                                     [Entry(e.network, e.length, full) for e in plan.accept[version]])
+
+        pol = f'{po} policy-statement "{plan.import_policy(version)}"'
+        number = 0
+
+        def entry(froms: list[str], actions: list[str]) -> None:
+            nonlocal number
+            number += 10
+            out.extend(f"{pol} entry {number} from {f}" for f in froms)
+            out.extend(f"{pol} entry {number} action {a}" for a in actions)
+
+        if plan.accepts_blackhole:
+            # antes das recusas: um /32 de blackhole cairia no filtro de muito especifico.
+            entry([f'prefix-list ["{plan.blackhole_list(version)}"]',
+                   f'community name "{plan.blackhole_community}"',
+                   f'as-path name "{plan.aspath_name}"'],
+                  ["action-type accept", f'community replace ["{plan.blackhole_mark}"]',
+                   f"next-hop {DISCARD_NEXT_HOP[version]}"])
+        reject = ["action-type reject"]
+        entry([f'prefix-list ["{plan.shared("BOGONS", version)}"]'], reject)
+        entry([f'prefix-list ["{plan.shared("MUITO-ESPECIFICO", version)}"]'], reject)
+        if plan.rejects_default:
+            entry([f'prefix-list ["{plan.shared("DEFAULT", version)}"]'], reject)
+        if plan.own[version]:
+            entry([f'prefix-list ["{plan.shared("MEUS-BLOCOS", version)}"]'], reject)
+        entry([f'as-path name "{plan.bogon_asns}"'], reject)
+        if plan.rejects_transit:
+            entry([f'as-path name "{plan.transit_asns}"'], reject)
+        if spec.rpki:
+            entry(["origin-validation-state invalid"], reject)
+        # community replace troca TODAS as communities recebidas (padrao e large) pela marca de origem.
+        actions = ["action-type accept", f"local-preference {plan.local_pref}",
+                   f'community replace ["{plan.origin_community}"]']
+        if plan.filters_by_irr:
+            froms = [f'prefix-list ["{plan.irr_list(version)}"]']
+            if plan.filters_aspath:
+                froms.append(f'as-path name "{plan.aspath_name}"')
+            entry(froms, actions)
+            out.append(f"{pol} default-action action-type reject")
+        else:
+            out.extend(f"{pol} default-action {a}" for a in actions)
+
+        pol = f'{po} policy-statement "{plan.export_policy(version)}"'
+        number = 0
+        if plan.exports_full:
+            entry([f'community name "{plan.blackhole_community}"'], reject)
+            entry(["protocol name [bgp]"], ["action-type accept"])
+        elif plan.exports_default:
+            out.append("# a default sai por send-default; nada mais e anunciado")
+        else:
+            if plan.own[version]:
+                entry([f'prefix-list ["{plan.shared("MEUS-BLOCOS", version)}"]'], ["action-type accept"])
+            entry([f'community name "{plan.customer_community}"'], ["action-type accept"])
+        out.append(f"{pol} default-action action-type reject")
+
+    description = clean_text(spec.peer_name) or f"AS{spec.peer_asn}"
+    for version in plan.families:
+        family = "ipv4" if version == 4 else "ipv6"
+        group = f'/configure router "Base" bgp group "{plan.session(version)}"'
+        out.append(f"# ---- IPv{version}: sessao ----")
+        if spec.shutdown:
+            out.append(f"{group} admin-state disable")
+        out += [
+            f"{group} type external",
+            f"{group} peer-as {spec.peer_asn}",
+            f'{group} description "{description}"',
+            f"{group} family {family} true",
+            f'{group} import policy ["{plan.import_policy(version)}"]',
+            f'{group} export policy ["{plan.export_policy(version)}"]',
+            f"{group} prefix-limit {family} maximum {plan.max_prefix[version]} threshold 90 idle-timeout 30 post-import true",
+        ]
+        if spec.md5:
+            out.append(f'{group} authentication-key "{spec.md5}"')
+        if spec.session_type != "ixrs":
+            # padrao e false; sem update-fault-tolerance uma rota fora da regra derruba a sessao.
+            out.append(f"{group} enforce-first-as true")
+            out.append(f"{group} error-handling update-fault-tolerance true")
+        if spec.rpki:
+            out.append(f"{group} origin-validation {family} true")
+        if plan.exports_default:
+            out.append(f"{group} send-default {family} true")
+        out.append(f'/configure router "Base" bgp neighbor "{plan.neighbors[version]}" group "{plan.session(version)}"')
+    return "\n".join(compose(plan, "#", shared, out, "#")) + "\n"
+
+
 RENDERERS = {
     "huawei": render_huawei,
     "junos": render_junos,
     "iosxr": render_iosxr,
     "routeros": render_routeros,
+    "eos": render_eos,
+    "sros": render_sros,
 }
 
 
