@@ -1,12 +1,14 @@
 # syntax=docker/dockerfile:1
 #
-# Build (roda os testes e gera a imagem final):
+# Imagem do ASN Toolkit: painel web, verificador e CLI. O uso normal e pelo compose
+# (veja compose.yaml): docker compose up -d --build
+#
+# Build avulso (roda os testes; sem testes verdes, sem imagem):
 #   docker build -t asn-toolkit .
-# Testar em outra versao do Python:
+# Testar em outra versao do Python (o CI usa 3.10 a 3.14, via scripts/ci-local.sh):
 #   docker build --target test --build-arg PYTHON_VERSION=3.10 .
-# Usar (com limites de CPU/memoria; ou "docker compose run --rm asn-toolkit doctor"):
+# Rodar sem compose, com os mesmos limites:
 #   docker run --rm --cpus 1 --memory 256m --memory-swap 256m --pids-limit 64 asn-toolkit doctor
-#   docker run --rm --cpus 1 --memory 256m --memory-swap 256m --pids-limit 64 -v "$PWD:/data" asn-toolkit check-meus-blocos --config meus-blocos.json
 
 ARG PYTHON_VERSION=3.13
 
@@ -31,7 +33,8 @@ COPY --from=build /wheels /wheels
 RUN pip install --no-cache-dir /wheels/*.whl && rm -rf /wheels \
     && useradd --create-home --uid 10001 asn \
     && mkdir /estado && chown asn:asn /estado
-# /estado guarda snapshot e cache no compose (volume nomeado herda o dono acima).
+# /estado guarda o snapshot. No compose ela e um bind da pasta local e os containers
+# rodam com o UID/GID do .env; o usuario asn vale para quem roda a imagem sem compose.
 # Faz a imagem final depender do estagio de testes: sem testes verdes, sem imagem.
 COPY --from=test /tests-passed /tmp/tests-passed
 USER asn
