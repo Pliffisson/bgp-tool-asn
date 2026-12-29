@@ -55,19 +55,29 @@ class IrrLookupTest(unittest.TestCase):
         self.assertEqual(result["type"], "route")
         self.assertEqual(result["origins"], ["AS64500", "AS64999"])
         self.assertEqual(len(result["objects"]), 2)
-        self.assertEqual(sources.urls, ["whois://whois.radb.net/-T route 203.0.113.0/24"])
+        self.assertEqual(result["objects"][0], {"route": "203.0.113.0/24", "origin": "AS64500", "descr": "Example network",
+                                                "mnt-by": "MAINT-EXAMPLE", "source": "RADB"})
+        self.assertEqual(len(sources.urls), 1)  # uma consulta HTTPS, sem whois
+        self.assertIn('objectClass: ["route"], ipExact: "203.0.113.0/24"', sources.urls[0])
 
     def test_ipv6_uses_route6(self):
         sources = patch_sources(self, FakeSources(whois="% no entries found\n"))
         result = toolkit.irr_lookup_route("2001:db8::/32", 5)
         self.assertEqual(result["status"], "not_found")
         self.assertEqual(result["type"], "route6")
-        self.assertIn("-T route6 2001:db8::/32", sources.urls[0])
+        self.assertIn('objectClass: ["route6"], ipExact: "2001:db8::/32"', sources.urls[0])
+        self.assertIn("RPSLRoute6", sources.urls[0])
+
+    def test_rpki_pseudo_source_is_not_a_route_object(self):
+        roa = {"rpslObjects": [{"source": "RPKI", "prefix": "203.0.113.0/24", "asn": 64500, "descr": None, "mntBy": None}]}
+        with mock.patch.object(toolkit, "irr_graphql", return_value=roa):
+            self.assertEqual(toolkit.irr_lookup_route("203.0.113.0/24", 5)["status"], "not_found")
 
     def test_network_failure_is_unknown(self):
-        with mock.patch.object(toolkit, "whois_query", side_effect=OSError("refused")):
+        with mock.patch.object(toolkit, "irr_graphql", side_effect=toolkit.ToolError("Timeout ao consultar rr.ntt.net")):
             result = toolkit.irr_lookup_route("203.0.113.0/24", 5)
         self.assertEqual(result["status"], "unknown")
+        self.assertIn("rr.ntt.net", result["reason"])
 
 
 class RdapLookupTest(unittest.TestCase):
@@ -118,13 +128,13 @@ class DoctorTest(unittest.TestCase):
         self.assertEqual({item["status"] for item in checks.values()}, {"OK"})
         self.assertEqual(checks["IX.br"]["detail"], "3 itens")
 
-    def test_unreachable_whois_is_reported_as_failure(self):
+    def test_unreachable_irr_is_reported_as_failure(self):
         sources = self.healthy_sources()
-        sources.whois_query = mock.Mock(side_effect=OSError("Network is unreachable"))
+        sources.irr_graphql = mock.Mock(side_effect=toolkit.ToolError("Falha de rede ao consultar rr.ntt.net: unreachable"))
         code, checks = self.run_doctor(sources)
         self.assertEqual(code, 2)
-        self.assertEqual(checks["RADb IRR"]["status"], "FALHA")
-        self.assertIn("unreachable", checks["RADb IRR"]["detail"])
+        self.assertEqual(checks["IRR (NTT)"]["status"], "FALHA")
+        self.assertIn("unreachable", checks["IRR (NTT)"]["detail"])
 
     def test_empty_ixbr_page_is_reported_as_failure(self):
         sources = self.healthy_sources()
@@ -132,6 +142,39 @@ class DoctorTest(unittest.TestCase):
         code, checks = self.run_doctor(sources)
         self.assertEqual(code, 2)
         self.assertEqual(checks["IX.br"]["status"], "FALHA")
+
+
+class DoctorDeadlineTest(unittest.TestCase):
+    def test_slow_source_fails_at_deadline_while_others_finish(self):
+        import threading, time
+        release = threading.Event()
+        self.addCleanup(release.set)
+
+        def check(name, timeout, ixbr):
+            if name == "IX.br":
+                release.wait(5)  # fonte que segura a conexao
+            return {"ok": True}
+
+        with mock.patch.object(toolkit, "doctor_check", side_effect=check):
+            started = time.monotonic()
+            ok, rows = toolkit.run_doctor(5, "sp", deadline=0.3)
+            elapsed = time.monotonic() - started
+        by_name = {row[0]: row for row in rows}
+        self.assertFalse(ok)
+        self.assertEqual([row[0] for row in rows], toolkit.DOCTOR_SOURCES)
+        self.assertEqual(by_name["IX.br"][1], "FALHA")
+        self.assertIn("sem resposta em", by_name["IX.br"][3])
+        self.assertEqual(by_name["RIPEstat"][1], "OK")
+        self.assertLess(elapsed, 2)  # em paralelo e cortado no prazo, nao esperou os 5 s
+
+    def test_single_source_and_unknown_source(self):
+        with mock.patch.object(toolkit, "doctor_check", return_value={"ok": True}) as check:
+            ok, rows = toolkit.run_doctor(5, "sp", ["PeeringDB"])
+        self.assertTrue(ok)
+        self.assertEqual([row[0] for row in rows], ["PeeringDB"])
+        self.assertEqual(check.call_count, 1)
+        with self.assertRaises(toolkit.ToolError):
+            toolkit.run_doctor(5, "sp", ["Inexistente"])
 
 
 class RpkiTest(unittest.TestCase):

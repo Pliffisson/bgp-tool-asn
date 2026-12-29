@@ -1,8 +1,10 @@
 name: CI
 
-# Desativado por enquanto: so roda quando disparado manualmente (aba Actions ou
-# `gh workflow run ci.yml`). Para reativar no push/PR, descomente as linhas abaixo.
-# Enquanto isso, a mesma verificacao roda localmente com scripts/ci-local.sh.
+# Testes do pacote no Python 3.10 a 3.14 e build da imagem do painel/verificador.
+#
+# Hoje so roda quando disparado manualmente (aba Actions ou `gh workflow run ci.yml`).
+# Antes de commit/PR, rode a mesma verificacao localmente: scripts/ci-local.sh.
+# Para voltar a rodar em todo push/PR, descomente as linhas abaixo.
 on:
   # push:
   #   branches: [main]

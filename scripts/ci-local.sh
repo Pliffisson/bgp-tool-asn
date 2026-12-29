@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Roda localmente, via Docker, as mesmas verificacoes do workflow de CI:
-# testes contra o pacote instalado em cada versao do Python suportada e o
-# build da imagem final (que tambem roda a suite).
+# Verificacao completa antes de commit/PR, via Docker. Faz o mesmo que o workflow
+# .github/workflows/ci.yml, que hoje so roda quando disparado manualmente:
+#   - testes contra o pacote instalado em cada Python suportado (3.10 a 3.14);
+#   - build da imagem final (que tambem roda a suite) e smoke test do --help.
+# A imagem sai como asn-toolkit:local e nao mexe na asn-toolkit:latest do compose.
 #
 # Uso: scripts/ci-local.sh [versao ...]    ex: scripts/ci-local.sh 3.10 3.14
 set -euo pipefail

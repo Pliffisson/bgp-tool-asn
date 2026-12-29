@@ -48,6 +48,24 @@ class FakeSources:
                 return text
         raise toolkit.ToolError(f"HTTP 404 ao consultar {url}")
 
+    def irr_graphql(self, query: str, timeout: float) -> dict[str, Any]:
+        """Consulta de route/route6 por prefixo: devolve o texto RPSL de `whois` no formato do GraphQL."""
+        self.urls.append(f"irr://{query}")
+        if "rpslObjects(objectClass:" not in query or "ipExact" not in query:
+            raise toolkit.ToolError("FakeSources: consulta IRR sem fixture")
+        objects = []
+        for block in self.whois.split("\n\n"):
+            fields: dict[str, str] = {}
+            for line in block.splitlines():
+                if ":" in line and not line.startswith("%"):
+                    key, value = line.split(":", 1)
+                    fields.setdefault(key.strip().lower(), value.strip())
+            if "origin" in fields:
+                objects.append({"source": fields.get("source", ""), "prefix": fields.get("route") or fields.get("route6"),
+                                "asn": int(fields["origin"][2:]), "descr": [fields.get("descr", "")],
+                                "mntBy": [fields.get("mnt-by", "")]})
+        return {"rpslObjects": objects}
+
     def whois_query(self, host: str, query: str, timeout: float, port: int = 43) -> str:
         self.urls.append(f"whois://{host}/{query.strip()}")
         return self.whois
@@ -69,7 +87,7 @@ def patch_sources(test_case: Any, sources: FakeSources) -> FakeSources:
     """Patch the network functions for the duration of a unittest test."""
     from unittest import mock
 
-    for name in ("fetch_json", "fetch_text", "whois_query"):
+    for name in ("fetch_json", "fetch_text", "whois_query", "irr_graphql"):
         patcher = mock.patch.object(toolkit, name, getattr(sources, name))
         patcher.start()
         test_case.addCleanup(patcher.stop)

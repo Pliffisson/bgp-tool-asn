@@ -22,6 +22,7 @@ wheels/
 # ASN Toolkit Specific
 .asn-toolkit-cache/
 .asn-toolkit-last.json
+estado/
 meus-blocos.json
 relatorio.md
 relatorio.html
@@ -34,3 +35,6 @@ relatorio.html
 # OS
 .DS_Store
 Thumbs.db
+
+# Docker compose
+.env

@@ -10,3 +10,5 @@ dist
 meus-blocos.json
 relatorio.*
 *.prom
+.env
+estado
