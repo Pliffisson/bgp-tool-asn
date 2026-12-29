@@ -89,6 +89,7 @@ Um JSON com os nomes de listas, communities e políticas que a sua caixa já usa
 
 - Modelo: [examples/perfil-exemplo.json](examples/perfil-exemplo.json). Guarde o seu **fora do repositório** e aponte `ASN_TOOLKIT_PERFIL` para ele.
 - `upstreams`: cada operadora é `"NOME": numero` (community `CM-UP-NOME`, export `EXPORT-NOME-Vx`). Se o export tiver outro nome: `"NOME": {"id": numero, "export": "EXPORT-OUTRO-V{v}"}`.
+- `communities.no_announce_base` (opcional, ex.: `3000`): liga o desvio por operadora. Cada operadora ganha `CM-NAO-NOME` = `LOCAL:3000:N`, com o mesmo `N` de `upstreams`, e um term `NAO-NOME` antes do term dos seus blocos no export dela, que recusa a rota marcada. Para tirar um bloco seu da operadora, marque a rota estática dele com essa community. Cliente novo sai com um term `NAO-NOME` por operadora em `BGPVx-TAG-CLIENTE`, desativado: `activate` tira o cliente daquela operadora e `deactivate` devolve. Clientes que já existiam não ganham esse term. O prefixo da community muda com `no_announce_prefix` (padrão `CM-NAO-`).
 - `accepted_no_roa`: prefixos seus sem ROA por motivo conhecido, como um bloco alugado cujo dono não emite ROA (`{"prefixo": "motivo"}`). Aparecem como "sem ROA · aceito" e não geram alerta.
 
 ---

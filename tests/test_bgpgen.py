@@ -169,10 +169,14 @@ class ProfileTest(unittest.TestCase):
         self.assertIn("group BGP-NOVO-v4 import BGPV4-UPSTREAM-IMPORT", config)
         self.assertIn("group BGP-NOVO-v4 import BGPV4-UPSTREAM-FINAL", config)
         self.assertNotIn("policy-statement BGPV4-UPSTREAM-IMPORT ", config)
-        # export do upstream novo: blocos, clientes e o term final, nessa ordem
+        # export do upstream novo: desvio, blocos, clientes e o term final, nessa ordem
         export = [l for l in commands(config) if "policy-statement EXPORT-NOVO-V4" in l]
         order = [l.split(" term ")[1].split()[0] for l in export]
-        self.assertEqual(list(dict.fromkeys(order)), ["MEUS", "CLIENTES", "BLOQUEIA-TUDO"])
+        self.assertEqual(list(dict.fromkeys(order)), ["NAO-NOVO", "MEUS", "CLIENTES", "BLOQUEIA-TUDO"])
+        self.assertIn("set policy-options community CM-NAO-NOVO members large:64496:3000:3", config)
+        self.assertIn("EXPORT-NOVO-V4 term NAO-NOVO from community CM-NAO-NOVO", config)
+        self.assertIn("insert policy-options policy-statement EXPORT-NOVO-V6 term NAO-NOVO before term MEUS", config)
+        self.assertTrue(any("NAO-NOVO no BGPVx-TAG-<CLIENTE>" in i for i in self.gen("upstream")["checklist"]))
 
     def test_existing_upstream_exports_get_terms_before_final(self):
         config = self.gen("upstream")["config"]
@@ -268,7 +272,7 @@ class ProfileTest(unittest.TestCase):
             self.assertIn(f"deactivate protocols bgp group BGP-NOVO-v{version}", config)
         self.assertIn("ativar depois", config)
         self.assertIn(": activate protocols bgp group BGP-NOVO-v4 ; activate protocols bgp group BGP-NOVO-v6", config)
-        self.assertNotIn("deactivate", self.gen()["config"])
+        self.assertNotIn("deactivate protocols", self.gen()["config"])
 
     def test_community_collision_and_scope(self):
         with self.assertRaises(bgpgen.SpecError):
@@ -281,6 +285,58 @@ class ProfileTest(unittest.TestCase):
             self.gen("peer")
         with self.assertRaises(bgpgen.SpecError):
             self.gen(local_asn=64500)
+
+    def test_no_announce_terms_in_upstream_exports(self):
+        config = self.gen()["config"]
+        for up, number in (("OPERADORA1", 1), ("OPERADORA2", 2)):
+            self.assertIn(f"set policy-options community CM-NAO-{up} members large:64496:3000:{number}", config)
+            for version in (4, 6):
+                ps = f"policy-statement EXPORT-{up}-V{version} term NAO-{up}"
+                self.assertIn(f"set policy-options {ps} from community CM-NAO-{up}", config)
+                self.assertIn(f"set policy-options {ps} then reject", config)
+                self.assertIn(f"insert policy-options {ps} before term MEUS", config)
+
+    def test_no_announce_uses_custom_export_name(self):
+        with open(EXAMPLE_PROFILE, encoding="utf-8") as file:
+            data = json.load(file)
+        data["upstreams"]["OPERADORA2"] = {"id": 2, "export": "EXPORT-OP2-V{v}"}
+        config = self.gen(profile=perfil.Profile.from_dict(data))["config"]
+        self.assertIn("insert policy-options policy-statement EXPORT-OP2-V4 term NAO-OPERADORA2 before term MEUS", config)
+        self.assertNotIn("EXPORT-OPERADORA2-", config)
+
+    def test_new_customer_gets_deactivated_no_announce_terms(self):
+        result = self.gen()
+        lines = commands(result["config"])
+        for version in (4, 6):
+            tag = [l for l in lines if f"policy-statement BGPV{version}-TAG-NOVO term " in l]
+            order = list(dict.fromkeys(l.split(" term ")[1].split()[0] for l in tag))
+            self.assertLess(order.index("NAO-OPERADORA2"), order.index("PREFIXOS"))
+            for up in ("OPERADORA1", "OPERADORA2"):
+                term = f"BGPV{version}-TAG-NOVO term NAO-{up}"
+                self.assertIn(f"set policy-options policy-statement {term} from prefix-list-filter PL-V{version}-NOVO orlonger", lines)
+                self.assertIn(f"set policy-options policy-statement {term} then community add CM-NAO-{up}", lines)
+                self.assertIn(f"deactivate policy-options policy-statement {term}", lines)
+                # so marca: quem aceita continua sendo o PREFIXOS
+                self.assertFalse([l for l in tag if f"term NAO-{up} then accept" in l or f"term NAO-{up} then next" in l])
+        self.assertIn("activate policy-options policy-statement BGPVx-TAG-NOVO term NAO-<OPERADORA>", result["config"])
+
+    def test_no_announce_is_optional(self):
+        with open(EXAMPLE_PROFILE, encoding="utf-8") as file:
+            data = json.load(file)
+        del data["communities"]["no_announce_base"]
+        profile = perfil.Profile.from_dict(data)
+        for session_type in ("customer", "upstream"):
+            config = self.gen(session_type, profile=profile)["config"]
+            self.assertNotIn("NAO-", config)
+            self.assertNotIn("deactivate", config)
+
+    def test_no_announce_base_must_differ(self):
+        with open(EXAMPLE_PROFILE, encoding="utf-8") as file:
+            data = json.load(file)
+        for base in (1000, 2000):
+            data["communities"]["no_announce_base"] = base
+            with self.assertRaises(bgpgen.SpecError):
+                perfil.Profile.from_dict(data)
 
     def test_local_asn_comes_from_profile(self):
         result = self.gen(local_asn="")

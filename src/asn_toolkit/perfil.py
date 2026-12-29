@@ -10,7 +10,11 @@ reaproveita o padrao da caixa em vez de criar objetos paralelos:
   do cliente na UPSTREAM-IMPORT, group com import
   CLIENTE-IMPORT -> TAG -> CLIENTE-FINAL;
 - uma vez por caixa: CM-CLIENTES (LOCAL:2000:0) e os terms que fazem os EXPORTs
-  das operadoras ja cadastradas anunciarem seus blocos e os clientes.
+  das operadoras ja cadastradas anunciarem seus blocos e os clientes;
+- com communities.no_announce_base: CM-NAO-<OPERADORA> (LOCAL:3000:N, o mesmo N
+  da operadora) e um term NAO-<OPERADORA> antes do term dos blocos em cada EXPORT,
+  que recusa a rota marcada. Cliente novo sai com um term NAO-<OPERADORA> por
+  operadora no BGPVx-TAG-<NOME>, desativado: 'activate' tira o cliente dela.
 
 No Junos uma community com varios members so casa se a rota tiver TODOS eles.
 Por isso CM-CLIENTES e um valor generico (2000:0, como CM-UPSTREAM e 1000:0)
@@ -139,6 +143,10 @@ class Profile:
     # Nome do EXPORT da operadora quando foge de EXPORT-<NOME>-V{v} (ex.: community CM-UP-OPERADORA3,
     # export EXPORT-OP3-V4). No JSON: "upstreams": {"OPERADORA3": {"id": 3, "export": "EXPORT-OP3-V{v}"}}.
     upstream_exports: dict[str, str] = field(default_factory=dict)
+    # Desvio por operadora: rota com LOCAL:<no_announce_base>:N nao vai para a operadora N.
+    # None (padrao) desliga: o gerador nao cria CM-NAO-* nem os terms NAO-*.
+    no_announce_base: int | None = None
+    no_announce_prefix: str = "CM-NAO-"
 
     # ---- carga ----
     @classmethod
@@ -193,9 +201,14 @@ class Profile:
             },
             lengths=lengths,
             accepted_no_roa=_accepted(data.get("accepted_no_roa")),
+            no_announce_base=(_int(comm["no_announce_base"], "communities.no_announce_base")
+                              if comm.get("no_announce_base") is not None else None),
+            no_announce_prefix=_name(comm.get("no_announce_prefix") or "CM-NAO-", "communities.no_announce_prefix"),
         )
         if profile.upstream_base == profile.customer_base:
             raise bgpgen.SpecError("Perfil: upstream_base e customer_base precisam ser diferentes")
+        if profile.no_announce_base in (profile.upstream_base, profile.customer_base):
+            raise bgpgen.SpecError("Perfil: no_announce_base precisa ser diferente de upstream_base e customer_base")
         return profile
 
     @classmethod
@@ -220,6 +233,12 @@ class Profile:
 
     def large(self, base: int, number: int) -> str:
         return f"large:{self.local_asn}:{base}:{number}"
+
+    def no_announce(self, nome: str, number: int) -> tuple[str, str] | None:
+        """(nome, valor) da community 'nao anunciar para a operadora', ou None se desligado."""
+        if self.no_announce_base is None:
+            return None
+        return f"{self.no_announce_prefix}{nome}", self.large(self.no_announce_base, number)
 
 
 # ---------------------------------------------------------------------------
@@ -272,6 +291,9 @@ def render(plan: bgpgen.Plan, profile: Profile) -> str:
         f"{profile.large(profile.customer_base, profile.customers_community_id)}",
     ]
     for up in sorted(profile.upstreams):
+        mark = profile.no_announce(up, profile.upstreams[up])
+        if mark:
+            shared.append(f"{po} community {mark[0]} members {mark[1]}")
         for version in (4, 6):
             ps = f"{po} policy-statement {profile.upstream_export(up, version)}"
             shared.append(f"{ps} term {profile.own_term} from prefix-list {profile.v(profile.own_prefix_list, version)}")
@@ -281,6 +303,7 @@ def render(plan: bgpgen.Plan, profile: Profile) -> str:
             ips = f"{ipo} policy-statement {profile.upstream_export(up, version)}"
             shared.append(f"{ips} term {profile.own_term} before term {profile.export_final_term}")
             shared.append(f"{ips} term CLIENTES before term {profile.export_final_term}")
+            shared += _no_announce_export(profile, up, profile.upstreams[up], version)
     if customer:
         for version in (4, 6):
             low, high = profile.lengths[version]
@@ -315,6 +338,9 @@ def render(plan: bgpgen.Plan, profile: Profile) -> str:
     if not comm_exists:
         out.append(f"{po} community {comm_name} members {profile.large(base, comm_id)}")
         out.append(f"{po} community {profile.internal_communities} members {profile.large(base, comm_id)}")
+    up_mark = None if customer else profile.no_announce(nome, comm_id)
+    if up_mark and not comm_exists:
+        out.append(f"{po} community {up_mark[0]} members {up_mark[1]}")
 
     if customer:
         # AS-PATH do cliente: comeca com o ASN dele e so tem ASNs do cone;
@@ -358,11 +384,20 @@ def render(plan: bgpgen.Plan, profile: Profile) -> str:
             if plan.rejects_transit:
                 out.append(f"{ps} term TRANSITO-ASNS from as-path {plan.transit_asns}")
                 out.append(f"{ps} term TRANSITO-ASNS then reject")
+            # Desvio: um term por operadora, desativado. So marca (sem accept): PREFIXOS segue validando.
+            for up in sorted(profile.upstreams):
+                mark = profile.no_announce(up, profile.upstreams[up])
+                if mark:
+                    out.append(f"{ps} term NAO-{up} from prefix-list-filter PL-V{version}-{nome} orlonger")
+                    out.append(f"{ps} term NAO-{up} then community add {mark[0]}")
             out.append(f"{ps} term PREFIXOS from prefix-list-filter PL-V{version}-{nome} orlonger")
             out.append(f"{ps} term PREFIXOS from as-path {plan.aspath_name}")
             out.append(f"{ps} term PREFIXOS then community add {comm_name}")
             out.append(f"{ps} term PREFIXOS then next policy")
             out.append(f"{ps} then reject")
+            for up in sorted(profile.upstreams):
+                if profile.no_announce(up, profile.upstreams[up]):
+                    out.append(f"deactivate policy-options policy-statement BGPV{version}-TAG-{nome} term NAO-{up}")
         else:
             out.append(f"{ps} term TAG then community add {comm_name}")
 
@@ -377,6 +412,8 @@ def render(plan: bgpgen.Plan, profile: Profile) -> str:
             out.append(f"{ps} term DEFAULT then accept")
             out.append(f"{ps} term {profile.export_final_term} then reject")
         else:
+            if up_mark and not comm_exists:
+                out += _no_announce_export(profile, nome, comm_id, version)
             out.append(own)
             out.append(f"{ps} term {profile.own_term} then accept")
             if customer and plan.exports_full:
@@ -432,6 +469,11 @@ def render(plan: bgpgen.Plan, profile: Profile) -> str:
             head.append(f"# Blackhole: aceita {bgpgen.BLACKHOLE_COMMUNITY} dentro de PL-Vx-{nome} "
                         "(next-hop discard, no-export)")
     head.append(f"# Community: {comm_name} = {profile.large(base, comm_id)}" + (" (ja existe)" if comm_exists else " (nova)"))
+    if up_mark:
+        head.append(f"# Nao anunciar para {nome}: marque a rota com {up_mark[0]} = {up_mark[1]}")
+    if customer and profile.no_announce_base is not None and profile.upstreams:
+        head.append(f"# Tirar {nome} de uma operadora: activate policy-options policy-statement "
+                    f"BGPVx-TAG-{nome} term NAO-<OPERADORA> (sai desativado)")
     for version in families:
         imports = (profile.customer_import, profile.customer_final) if customer else (
             profile.upstream_import, profile.upstream_final)
@@ -467,6 +509,20 @@ def render(plan: bgpgen.Plan, profile: Profile) -> str:
     return "\n".join(result) + "\n"
 
 
+def _no_announce_export(profile: Profile, nome: str, number: int, version: int) -> list[str]:
+    """Term NAO-<OPERADORA> no EXPORT dela: recusa a rota marcada, antes do term dos blocos."""
+    mark = profile.no_announce(nome, number)
+    if not mark:
+        return []
+    export = profile.upstream_export(nome, version)
+    ps = f"policy-statement {export} term NAO-{nome}"
+    return [
+        f"set policy-options {ps} from community {mark[0]}",
+        f"set policy-options {ps} then reject",
+        f"insert policy-options {ps} before term {profile.own_term}",
+    ]
+
+
 def checklist(plan: bgpgen.Plan, profile: Profile) -> list[str]:
     spec = plan.spec
     customer = spec.session_type == "customer"
@@ -497,6 +553,13 @@ def checklist(plan: bgpgen.Plan, profile: Profile) -> list[str]:
         )
     if customer and plan.exports_default and profile.customer_default_export:
         items.append(f"{profile.v(profile.customer_default_export, 4)} existe e anuncia a default que voce quer para o cliente")
+    if profile.no_announce_base is not None:
+        if customer:
+            items.append(f"Terms NAO-<OPERADORA> do BGPVx-TAG-{plan.nome} saem desativados; antes de ativar um, "
+                         "confira que o cliente continua anunciado para outra operadora")
+        elif not comm_exists:
+            items.append(f"Clientes ja existentes nao tem o term NAO-{plan.nome} no BGPVx-TAG-<CLIENTE>: "
+                         "crie a mao se precisar tirar algum deles desta operadora")
     items.append("Os comandos 'insert' movem terms dentro da politica: confira a ordem com show | compare antes do commit")
     items.append("Mesmos limites e MD5 combinados com o outro lado")
     items.append("Aplicar fora do horario de pico, com commit confirmed, e acompanhar a sessao e as rotas recebidas")
