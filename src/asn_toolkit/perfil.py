@@ -136,8 +136,8 @@ class Profile:
     # Prefixos proprios sem ROA por motivo conhecido (ex.: bloco alugado cujo dono nao emite ROA):
     # o painel deixa de alertar e mostra o motivo. Nao entra em nenhuma config gerada.
     accepted_no_roa: dict[str, str] = field(default_factory=dict)
-    # Nome do EXPORT da operadora quando foge de EXPORT-<NOME>-V{v} (ex.: community CM-UP-TELXIUS,
-    # export EXPORT-TELXE-V4). No JSON: "upstreams": {"TELXIUS": {"id": 3, "export": "EXPORT-TELXE-V{v}"}}.
+    # Nome do EXPORT da operadora quando foge de EXPORT-<NOME>-V{v} (ex.: community CM-UP-OPERADORA3,
+    # export EXPORT-OP3-V4). No JSON: "upstreams": {"OPERADORA3": {"id": 3, "export": "EXPORT-OP3-V{v}"}}.
     upstream_exports: dict[str, str] = field(default_factory=dict)
 
     # ---- carga ----
